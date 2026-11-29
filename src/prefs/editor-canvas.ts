@@ -146,6 +146,7 @@ function drawHandles(
   const y = offsetY + rect.y * scale;
   const rectWidth = rect.width * scale;
   const rectHeight = rect.height * scale;
+  cr.setLineWidth(1);
   const points = [
     [x, y],
     [x + rectWidth / 2, y],
