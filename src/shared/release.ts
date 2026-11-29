@@ -86,8 +86,7 @@ function isDevelopmentOnly(file: string): boolean {
     basename.endsWith('.ts') ||
     /^tsconfig(?:\.|$)/.test(basename) ||
     /^package(?:-lock)?\.json$/.test(basename) ||
-    /^(?:eslint|vitest)\.config\./.test(basename) ||
-    /^\.prettier/.test(basename)
+    /^(?:oxlint|oxfmt|vitest)\./.test(basename)
   );
 }
 

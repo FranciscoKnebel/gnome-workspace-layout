@@ -21,7 +21,20 @@ Run the full local check before opening a PR:
 npm run check
 ```
 
-This runs linting, formatting checks, TypeScript type checks, tests, and the build.
+This runs typechecking, linting, formatting checks, tooling checks, tests, and the build.
+
+For faster feedback, use the layered commands:
+
+```bash
+npm run check:fast      # typecheck, lint, format and tooling checks
+npm run test            # Vitest
+npm run test:coverage   # Vitest with text, lcov and cobertura reports
+npm run lint:fix        # apply oxlint fixes
+npm run format          # apply oxfmt formatting
+npm run check:all       # check, coverage and release packaging
+```
+
+Lint uses `oxlint` and formatting uses `oxfmt`, configured in `.oxlintrc.json` and `.oxfmtrc.json`. CI runs static checks once, unit tests on Node 22, 24 and 26, then validates the release package. The coverage report is uploaded for Node 26.
 
 ## Local Testing
 
@@ -43,9 +56,10 @@ For the optional setup wizard, follow the
 
 ## Project Layout
 
-- `src/extension/`: GNOME Shell extension code. This is the only layer that should manipulate GNOME windows.
+- `src/extension/`: GNOME Shell extension code. This is the only layer that should manipulate GNOME windows through Shell APIs.
+- `src/prefs/`: GTK4/libadwaita preferences UI. This is the only layer that should use GNOME preferences APIs.
 - `src/cli/`: Node.js CLI that calls the extension over D-Bus and handles installation.
-- `src/shared/`: pure TypeScript code shared by the CLI, extension, and tests.
+- `src/shared/`: pure TypeScript code shared by the CLI, extension, and preferences UI.
 - `schema/`: JSON Schema for layout files.
 - `test/`: Vitest tests for pure behavior.
 - `docs/`: architecture decisions and domain vocabulary.

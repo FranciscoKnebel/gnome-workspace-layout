@@ -1,0 +1,65 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "pedantic": "off",
+    "perf": "warn",
+    "style": "off"
+  },
+  "rules": {
+    "no-unused-vars": "error",
+    "no-console": "error",
+    "no-underscore-dangle": "off",
+    "no-await-in-loop": "off",
+    "typescript/no-explicit-any": "off",
+    "typescript/no-non-null-assertion": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/no-unnecessary-type-assertion": "off",
+    "typescript/consistent-type-imports": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/prefer-set-has": "off",
+    "unicorn/no-array-sort": "off",
+    "eslint/no-unmodified-loop-condition": "off",
+    "eslint/max-lines": [
+      "error",
+      { "max": 650, "skipBlankLines": true, "skipComments": true }
+    ],
+    "eslint/max-lines-per-function": [
+      "error",
+      { "max": 200, "skipBlankLines": true, "skipComments": true }
+    ],
+    "eslint/max-depth": ["error", 6],
+    "eslint/complexity": ["error", { "max": 45 }]
+  },
+  "overrides": [
+    {
+      "files": ["scripts/**", "tests/**", "*.test.ts", "*.test.mjs"],
+      "rules": {
+        "no-console": "off",
+        "eslint/max-lines": "off",
+        "eslint/max-lines-per-function": "off",
+        "eslint/max-depth": "off",
+        "eslint/complexity": "off",
+        "unicorn/consistent-function-scoping": "off"
+      }
+    },
+    {
+      "files": ["src/cli/**", "src/extension/**"],
+      "rules": {
+        "no-console": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "dist/",
+    "dist-test/",
+    "node_modules/",
+    "coverage/",
+    "release/",
+    ".worktrees/"
+  ]
+}
