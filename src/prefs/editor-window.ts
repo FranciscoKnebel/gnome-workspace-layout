@@ -261,7 +261,8 @@ export class EditorWindow {
   }
 
   private onDragUpdate(offsetX: number, offsetY: number): void {
-    if (this.drag === null) {
+    const drag = this.drag;
+    if (drag === null) {
       return;
     }
 
@@ -269,17 +270,15 @@ export class EditorWindow {
     const dx = offsetX / this.metrics.scale;
     const dy = offsetY / this.metrics.scale;
     const rect =
-      this.drag.mode === 'move' || this.drag.handle === undefined
-        ? moveEditorRect(this.drag.rect, dx, dy, size)
-        : resizeEditorRect(this.drag.rect, this.drag.handle, dx, dy, size);
+      drag.mode === 'move' || drag.handle === undefined
+        ? moveEditorRect(drag.rect, dx, dy, size)
+        : resizeEditorRect(drag.rect, drag.handle, dx, dy, size);
 
-    this.layout = withEditorPosition(
-      this.layout,
-      this.drag.index,
-      editorPosition(rect, size),
+    this.applyChange(
+      (layout) =>
+        withEditorPosition(layout, drag.index, editorPosition(rect, size)),
+      () => this.refreshPositionViews(),
     );
-    this.refreshCanvas();
-    this.syncForm();
   }
 
   private onDragEnd(): void {
@@ -292,7 +291,7 @@ export class EditorWindow {
   }
 
   private onWindowSelected(target: EditorTarget): void {
-    this.changeViewMonitor(target.monitor);
+    this.showMonitor(target.monitor);
     this.setSelection(target.index);
   }
 
@@ -301,54 +300,77 @@ export class EditorWindow {
       return;
     }
 
+    this.showMonitor(monitorIndex);
+    this.setSelection(this.visible[0]?.index ?? null);
+  }
+
+  private showMonitor(monitorIndex: number): void {
     this.monitorIndex = monitorIndex;
     this.refreshCanvas();
-    const first = this.visible[0];
-    this.setSelection(first?.index ?? null);
-    setMonitorSelection(this.viewDropdown, this.monitors, monitorIndex);
+    this.updating = true;
+    try {
+      setMonitorSelection(this.viewDropdown, this.monitors, monitorIndex);
+    } finally {
+      this.updating = false;
+    }
   }
 
   private changeWindowMonitor(monitorIndex: number): void {
-    if (this.selectedIndex === null) {
+    const index = this.selectedIndex;
+    if (index === null) {
       return;
     }
 
-    this.layout = withEditorMonitor(
-      this.layout,
-      this.selectedIndex,
-      monitorIndex,
+    this.applyChange(
+      (layout) => withEditorMonitor(layout, index, monitorIndex),
+      () => this.refreshPlacementViews(),
     );
-    this.refreshCanvas();
-    this.refreshWindowList();
-    this.syncForm();
   }
 
   private changePreset(preset: PositionPreset): void {
-    if (this.selectedIndex === null) {
+    const index = this.selectedIndex;
+    if (index === null) {
       return;
     }
 
-    this.layout = withEditorPosition(this.layout, this.selectedIndex, preset);
+    this.applyChange(
+      (layout) => withEditorPosition(layout, index, preset),
+      () => this.refreshPositionViews(),
+    );
+  }
+
+  private changePosition(position: WindowPosition): void {
+    const index = this.selectedIndex;
+    if (index === null) {
+      return;
+    }
+
+    this.applyChange(
+      (layout) => withEditorPosition(layout, index, position),
+      () => this.refreshPlacementViews(),
+    );
+  }
+
+  private applyChange(
+    transform: (layout: LayoutFile) => LayoutFile,
+    refreshViews: () => void,
+  ): void {
+    this.layout = transform(this.layout);
+    refreshViews();
+  }
+
+  private refreshPositionViews(): void {
     this.refreshCanvas();
     this.syncForm();
   }
 
-  private changePosition(position: WindowPosition): void {
-    if (this.selectedIndex === null) {
-      return;
-    }
-
-    this.layout = withEditorPosition(this.layout, this.selectedIndex, position);
+  private refreshPlacementViews(): void {
     this.refreshCanvas();
     this.refreshWindowList();
     this.syncForm();
   }
 
   private setSelection(index: number | null): void {
-    if (this.selectedIndex === index) {
-      return;
-    }
-
     this.selectedIndex = index;
     this.refreshWindowList();
     this.syncForm();

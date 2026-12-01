@@ -18,6 +18,7 @@
     "check": "npm run check:static && npm run test && npm run build",
     "check:all": "npm run check && npm run test:coverage && npm run package:release",
     "check:fast": "npm run check:static",
+    "check:ci-static": "npm run typecheck && npm run lint:ci && npm run format:check && npm run test:tooling",
     "check:static": "npm run typecheck && npm run lint && npm run format:check && npm run test:tooling",
     "clean": "rm -rf bin dist lib coverage",
     "doctor": "node ./bin/workspace-layout.js doctor",

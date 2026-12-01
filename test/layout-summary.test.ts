@@ -153,10 +153,13 @@ describe('remapLayoutWorkspaces', () => {
   };
 
   it('renames missing workspaces and keeps other workspaces untouched', () => {
-    const remapped = remapLayoutWorkspaces(layout, {
-      'Workspace 2': 'Dawntech',
-      'Workspace 3': 'G&G',
-    });
+    const remapped = remapLayoutWorkspaces(
+      layout,
+      new Map([
+        ['Workspace 2', 'Dawntech'],
+        ['Workspace 3', 'G&G'],
+      ]),
+    );
 
     expect(remapped).toEqual({
       $schema: 'https://example.com/schema.json',
@@ -177,10 +180,13 @@ describe('remapLayoutWorkspaces', () => {
   });
 
   it('merges windows when two sources map to the same workspace', () => {
-    const remapped = remapLayoutWorkspaces(layout, {
-      'Workspace 2': 'Principal',
-      Dev: 'Principal',
-    });
+    const remapped = remapLayoutWorkspaces(
+      layout,
+      new Map([
+        ['Workspace 2', 'Principal'],
+        ['Dev', 'Principal'],
+      ]),
+    );
 
     expect(remapped.workspaces.Principal.windows).toEqual([
       { command: 'editor', monitor: 0, position: 'left' },
@@ -191,9 +197,31 @@ describe('remapLayoutWorkspaces', () => {
   it('does not mutate the original layout', () => {
     const snapshot = structuredClone(layout);
 
-    remapLayoutWorkspaces(layout, { 'Workspace 2': 'Dawntech' });
+    remapLayoutWorkspaces(layout, new Map([['Workspace 2', 'Dawntech']]));
 
     expect(layout).toEqual(snapshot);
+  });
+
+  it('remaps prototype-like workspace names safely', () => {
+    const specialLayout: LayoutFile = {
+      name: 'special',
+      workspaces: Object.fromEntries([
+        [
+          '__proto__',
+          { windows: [{ command: 'editor', monitor: 0, position: 'left' }] },
+        ],
+      ]),
+    };
+
+    const remapped = remapLayoutWorkspaces(
+      specialLayout,
+      new Map([['__proto__', 'constructor']]),
+    );
+
+    expect(Object.hasOwn(remapped.workspaces, 'constructor')).toBe(true);
+    expect(remapped.workspaces['constructor'].windows).toEqual([
+      { command: 'editor', monitor: 0, position: 'left' },
+    ]);
   });
 });
 
@@ -235,7 +263,6 @@ describe('isOverviewResponse', () => {
         ok: true,
         errors: [],
         messages: [],
-        kind: 'GetOverview',
         status: null,
         layouts: [{ name: 1 }],
       }),

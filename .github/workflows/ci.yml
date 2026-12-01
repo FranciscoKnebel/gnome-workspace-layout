@@ -26,17 +26,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint:ci
-
-      - name: Format
-        run: npm run format:check
-
-      - name: Tooling configuration
-        run: npm run test:tooling
+      - name: Static checks
+        run: npm run check:ci-static
 
   unit:
     runs-on: ubuntu-latest

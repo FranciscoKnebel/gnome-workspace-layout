@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import vitestConfig from '../vitest.config.mjs';
 
 const root = new URL('../', import.meta.url);
 
@@ -13,6 +14,12 @@ function readJson(relativePath) {
 }
 
 const pkg = readJson('package.json');
+const ciScripts = [
+  'check:ci-static',
+  'test',
+  'test:coverage',
+  'package:release',
+];
 
 describe('tooling configuration', () => {
   it('declares every script used by the check pipeline', () => {
@@ -20,6 +27,7 @@ describe('tooling configuration', () => {
       'build',
       'check',
       'check:all',
+      'check:ci-static',
       'check:fast',
       'check:static',
       'format',
@@ -56,6 +64,23 @@ describe('tooling configuration', () => {
     }
   });
 
+  it('keeps the CI static check commands in one npm script', () => {
+    const referenced = [
+      ...pkg.scripts['check:ci-static'].matchAll(/npm run ([\w:-]+)/g),
+    ].map((match) => match[1]);
+
+    assert.deepEqual(referenced, [
+      'typecheck',
+      'lint:ci',
+      'format:check',
+      'test:tooling',
+    ]);
+
+    for (const script of referenced) {
+      assert.ok(pkg.scripts[script], `missing npm script: ${script}`);
+    }
+  });
+
   it('uses oxlint and oxfmt instead of eslint and prettier', () => {
     assert.ok(pkg.devDependencies.oxlint);
     assert.ok(pkg.devDependencies.oxfmt);
@@ -78,16 +103,18 @@ describe('tooling configuration', () => {
   });
 
   it('enforces coverage thresholds for testable layers', () => {
-    const config = read('vitest.config.ts');
+    const coverage = vitestConfig.test.coverage;
 
-    assert.match(
-      config,
-      /include: \['src\/shared\/\*\*\/\*\.ts', 'src\/cli\/\*\*\/\*\.ts'\]/,
-    );
-    assert.match(config, /statements: 75/);
-    assert.match(config, /branches: 75/);
-    assert.match(config, /functions: 80/);
-    assert.match(config, /lines: 75/);
+    assert.deepEqual(coverage.include, [
+      'src/shared/**/*.ts',
+      'src/cli/**/*.ts',
+    ]);
+    assert.deepEqual(coverage.thresholds, {
+      statements: 75,
+      branches: 75,
+      functions: 80,
+      lines: 75,
+    });
   });
 
   it('requires a supported Node version', () => {
@@ -98,16 +125,9 @@ describe('tooling configuration', () => {
   it('wires the layered checks into CI', () => {
     const ci = read('.github/workflows/ci.yml');
 
-    for (const command of [
-      'npm run typecheck',
-      'npm run lint:ci',
-      'npm run format:check',
-      'npm run test:tooling',
-      'npm run test',
-      'npm run test:coverage',
-      'npm run package:release',
-    ]) {
-      assert.ok(ci.includes(command), `CI is missing: ${command}`);
+    for (const script of ciScripts) {
+      assert.ok(pkg.scripts[script], `missing CI npm script: ${script}`);
+      assert.ok(ci.includes(`npm run ${script}`), `CI is missing: ${script}`);
     }
   });
 });
