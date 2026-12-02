@@ -15,12 +15,12 @@ import {
   readLayoutResult,
   type CapturePreview,
   type OverviewResponse,
+  type ParsedOperationResult,
   type ReadLayoutResponse,
 } from '../shared/dbus-responses.js';
 import {
   isOperationResult,
   operationFailure,
-  result,
   type OperationResult,
 } from '../shared/result.js';
 
@@ -32,24 +32,34 @@ export class ExtensionClient {
   private proxy: any = null;
 
   readLayout(name: string): ReadLayoutResponse {
-    return this.requestTyped(
+    return this.request(
       'ReadLayout',
       's',
       [name],
-      isReadLayoutResponse,
-      (errors) => readLayoutResult(null, errors),
-      'The extension returned an invalid layout.',
+      (value) => {
+        if (!isReadLayoutResponse(value)) {
+          throw new Error('The extension returned an invalid layout.');
+        }
+
+        return value;
+      },
+      (error) => readLayoutResult(null, [describe(error)]),
     );
   }
 
   getOverview(): OverviewResponse {
-    return this.requestTyped(
+    return this.request(
       'GetOverview',
       '',
       [],
-      isOverviewResponse,
-      (errors) => overviewResult(null, [], errors),
-      'The extension returned an invalid overview.',
+      (value) => {
+        if (!isOverviewResponse(value)) {
+          throw new Error('The extension returned an invalid overview.');
+        }
+
+        return value;
+      },
+      (error) => overviewResult(null, [], [describe(error)]),
     );
   }
 
@@ -58,36 +68,27 @@ export class ExtensionClient {
     includeMinimized: boolean,
     force: boolean,
   ): CapturePreview {
-    return this.requestTyped(
+    return this.request(
       'PreviewSetup',
       'sbb',
       [name, includeMinimized, force],
-      isCapturePreview,
-      (errors) => capturePreviewResult(undefined, errors),
-      'The extension returned an invalid capture preview.',
+      (value) => {
+        if (!isCapturePreview(value)) {
+          throw new Error('The extension returned an invalid capture preview.');
+        }
+
+        return value;
+      },
+      (error) => capturePreviewResult(undefined, [describe(error)]),
     );
   }
 
   saveSetup(layout: string, force: boolean): OperationResult {
-    return this.requestTyped(
-      'SaveSetup',
-      'sb',
-      [layout, force],
-      isOperationResult,
-      (errors) => result(errors, []),
-      'The extension returned an invalid result.',
-    );
+    return this.operation('SaveSetup', 'sb', [layout, force]);
   }
 
   deleteLayout(name: string): OperationResult {
-    return this.requestTyped(
-      'DeleteLayout',
-      's',
-      [name],
-      isOperationResult,
-      (errors) => result(errors, []),
-      'The extension returned an invalid result.',
-    );
+    return this.operation('DeleteLayout', 's', [name]);
   }
 
   apply(
@@ -95,59 +96,44 @@ export class ExtensionClient {
     timeoutMs: number,
     callback: (response: OperationResult) => void,
   ): void {
-    this.requestAsync(
-      'Apply',
-      's',
-      [name],
-      timeoutMs,
-      (value) => {
-        callback(
-          isOperationResult(value)
-            ? value
-            : operationFailure(
-                new Error('The extension returned an invalid result.'),
-                describe,
-              ),
-        );
-      },
-      (error) => callback(operationFailure(error, describe)),
+    this.requestAsync('Apply', 's', [name], timeoutMs, callback, (error) =>
+      callback(operationFailure(error, describe)),
     );
   }
 
-  private requestTyped<T>(
+  private request<T>(
     method: string,
     signature: string,
     values: unknown[],
-    guard: (value: unknown) => value is T,
-    fallback: (errors: string[]) => T,
-    invalidMessage: string,
+    decode: (value: ParsedOperationResult) => T,
+    fallback: (error: unknown) => T,
   ): T {
     try {
-      const value = this.request(method, signature, values);
-      if (guard(value)) {
-        return value;
-      }
-
-      throw new Error(invalidMessage);
+      const reply = this.getProxy().call_sync(
+        method,
+        makeParameters(signature, values),
+        Gio.DBusCallFlags.NONE,
+        DEFAULT_TIMEOUT_MS,
+        null,
+      );
+      return decode(parseRawReply(reply));
     } catch (error) {
-      return fallback([describe(error)]);
+      return fallback(error);
     }
   }
 
-  private request(
+  private operation(
     method: string,
     signature: string,
     values: unknown[],
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-  ): unknown {
-    const reply = this.getProxy().call_sync(
+  ): OperationResult {
+    return this.request(
       method,
-      makeParameters(signature, values),
-      Gio.DBusCallFlags.NONE,
-      timeoutMs,
-      null,
+      signature,
+      values,
+      (value) => value,
+      (error) => operationFailure(error, describe),
     );
-    return parseRawReply(reply);
   }
 
   private requestAsync(
@@ -155,7 +141,7 @@ export class ExtensionClient {
     signature: string,
     values: unknown[],
     timeoutMs: number,
-    onValue: (value: unknown) => void,
+    onValue: (value: OperationResult) => void,
     onError: (error: unknown) => void,
   ): void {
     let parameters: any;
@@ -212,7 +198,7 @@ function makeParameters(signature: string, values: unknown[]): any {
   return new GLib.Variant(`(${signature})`, values);
 }
 
-function parseRawReply(reply: any): unknown {
+function parseRawReply(reply: any): ParsedOperationResult {
   const [serialized] = reply.deep_unpack();
 
   if (typeof serialized !== 'string') {

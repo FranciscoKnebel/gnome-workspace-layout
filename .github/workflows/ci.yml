@@ -5,17 +5,80 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
+          cache: npm
+
       - run: npm ci
 
-      - run: npm run check
+      - name: Static checks
+        run: npm run check:ci-static
 
-      - run: npm run package:release
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24', '26']
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: Coverage
+        if: matrix.node == '26'
+        run: npm run test:coverage
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.node == '26'
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: error
+
+  package:
+    needs: [static, unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build and validate extension package
+        run: npm run package:release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-package
+          path: release/*.zip
+          if-no-files-found: error

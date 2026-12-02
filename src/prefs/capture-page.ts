@@ -43,7 +43,7 @@ export class CapturePage {
   private readonly saveButton: any;
   private readonly discardButton: any;
   private readonly resultRows: RowGroup;
-  private readonly previewRows: any[] = [];
+  private readonly previewRows: RowGroup;
   private readonly checks: WindowCheck[] = [];
   private preview: LayoutFile | null = null;
   private layouts: LayoutSummary[] = [];
@@ -66,6 +66,7 @@ export class CapturePage {
       description: 'Unchecked windows are left out of the saved layout.',
     });
     this.previewGroup.visible = false;
+    this.previewRows = new RowGroup(this.previewGroup);
     this.saveGroup = new Adw.PreferencesGroup();
     this.saveGroup.visible = false;
     this.resultGroup = new Adw.PreferencesGroup({ title: 'Result' });
@@ -269,8 +270,7 @@ export class CapturePage {
         this.checks.push({ index: entry.index, check });
       }
 
-      this.previewGroup.add(expander);
-      this.previewRows.push(expander);
+      this.previewRows.add(expander);
     }
   }
 
@@ -320,11 +320,7 @@ export class CapturePage {
   }
 
   private clearPreviewRows(): void {
-    for (const row of this.previewRows) {
-      this.previewGroup.remove(row);
-    }
-
-    this.previewRows.length = 0;
+    this.previewRows.clear();
     this.checks.length = 0;
   }
 

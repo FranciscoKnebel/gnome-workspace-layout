@@ -6,6 +6,7 @@ import {
   editorPosition,
   editorRect,
   type EditorMonitor,
+  type EditorRect,
   type EditorTarget,
 } from '../shared/layout-editor.js';
 import {
@@ -37,7 +38,6 @@ export class EditorForm {
   private readonly entries: Record<string, any>;
   private readonly statusRow: any;
   private currentSize: EditorMonitor | null = null;
-  private hasTarget = false;
   private updating = false;
 
   constructor(options: EditorFormOptions) {
@@ -115,46 +115,47 @@ export class EditorForm {
     monitorSize: EditorMonitor,
     monitorRect: { x: number; y: number; width: number; height: number },
   ): void {
-    this.hasTarget = true;
-    this.currentSize = monitorSize;
     this.updating = true;
 
-    if (target === undefined) {
-      this.hasTarget = false;
-      this.currentSize = null;
-      this.selectionRow.set_subtitle('No window selected');
-      this.workspaceRow.set_subtitle('None');
-      this.setControlsEnabled(false);
-      this.updating = false;
-      return;
-    }
+    try {
+      this.hideStatus();
+      if (target === undefined) {
+        this.currentSize = null;
+        this.selectionRow.set_subtitle('No window selected');
+        this.workspaceRow.set_subtitle('None');
+        this.setControlsEnabled(false);
+        return;
+      }
 
-    this.selectionRow.set_subtitle(singleLine(target.label));
-    this.workspaceRow.set_subtitle(singleLine(target.workspaceLabel));
-    this.setControlsEnabled(true);
-    setMonitorSelection(
-      this.monitorDropdown,
-      this.options.monitors,
-      target.monitor,
-    );
-
-    if (typeof target.position === 'string') {
-      this.presetDropdown.set_selected(
-        POSITION_PRESETS.indexOf(target.position) + 1,
+      this.currentSize = monitorSize;
+      this.selectionRow.set_subtitle(singleLine(target.label));
+      this.workspaceRow.set_subtitle(singleLine(target.workspaceLabel));
+      this.setControlsEnabled(true);
+      setMonitorSelection(
+        this.monitorDropdown,
+        this.options.monitors,
+        target.monitor,
       );
-    } else {
-      this.presetDropdown.set_selected(0);
-    }
 
-    const relative = absoluteToRelative(
-      editorRect(target.position, monitorSize),
-      monitorRect,
-    );
-    this.entries.x.set_text(formatPercent(relative.x));
-    this.entries.y.set_text(formatPercent(relative.y));
-    this.entries.width.set_text(formatPercent(relative.width));
-    this.entries.height.set_text(formatPercent(relative.height));
-    this.updating = false;
+      if (typeof target.position === 'string') {
+        this.presetDropdown.set_selected(
+          POSITION_PRESETS.indexOf(target.position) + 1,
+        );
+      } else {
+        this.presetDropdown.set_selected(0);
+      }
+
+      const relative = absoluteToRelative(
+        editorRect(target.position, monitorSize),
+        monitorRect,
+      );
+      this.entries.x.set_text(formatPercent(relative.x));
+      this.entries.y.set_text(formatPercent(relative.y));
+      this.entries.width.set_text(formatPercent(relative.width));
+      this.entries.height.set_text(formatPercent(relative.height));
+    } finally {
+      this.updating = false;
+    }
   }
 
   showStatus(message: string): void {
@@ -199,34 +200,46 @@ export class EditorForm {
   }
 
   private commitFields(): void {
-    if (this.updating || !this.hasTarget || this.currentSize === null) {
+    const size = this.currentSize;
+    if (this.updating || size === null) {
       return;
     }
 
-    const x = parsePercent(this.entries.x.get_text());
-    const y = parsePercent(this.entries.y.get_text());
-    const width = parsePercent(this.entries.width.get_text());
-    const height = parsePercent(this.entries.height.get_text());
-
-    if ([x, y, width, height].some((value) => value === null)) {
+    const position = parsePercentRect({
+      x: this.entries.x.get_text(),
+      y: this.entries.y.get_text(),
+      width: this.entries.width.get_text(),
+      height: this.entries.height.get_text(),
+    });
+    if (position === null) {
       this.showStatus('Enter a number for each percentage.');
       return;
     }
 
-    const rect = clampEditorRect(
-      editorRect(
-        {
-          x: x ?? 0,
-          y: y ?? 0,
-          width: width ?? 0,
-          height: height ?? 0,
-        },
-        this.currentSize,
-      ),
-      this.currentSize,
-    );
-    this.options.onPositionChange(editorPosition(rect, this.currentSize));
+    const rect = clampEditorRect(editorRect(position, size), size);
+    this.hideStatus();
+    this.options.onPositionChange(editorPosition(rect, size));
   }
+}
+
+type PercentFields = {
+  x: string;
+  y: string;
+  width: string;
+  height: string;
+};
+
+function parsePercentRect(fields: PercentFields): EditorRect | null {
+  const x = parsePercent(fields.x);
+  const y = parsePercent(fields.y);
+  const width = parsePercent(fields.width);
+  const height = parsePercent(fields.height);
+
+  if (x === null || y === null || width === null || height === null) {
+    return null;
+  }
+
+  return { x, y, width, height };
 }
 
 function parsePercent(text: string): number | null {

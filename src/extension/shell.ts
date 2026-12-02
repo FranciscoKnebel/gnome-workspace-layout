@@ -239,7 +239,7 @@ export function enableWindowWaits(): void {
 export function cancelWindowWaits(): void {
   windowWaitsEnabled = false;
 
-  for (const cancel of [...activeWindowWaitCancels]) {
+  for (const cancel of activeWindowWaitCancels) {
     cancel();
   }
 }

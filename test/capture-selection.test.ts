@@ -55,4 +55,23 @@ describe('selectCapturedWindows', () => {
       sticky: layout.sticky,
     });
   });
+
+  it('preserves a workspace named __proto__ as an own property', () => {
+    const specialLayout: LayoutFile = {
+      name: 'special',
+      workspaces: Object.fromEntries([
+        [
+          '__proto__',
+          { windows: [{ command: 'editor', monitor: 0, position: 'left' }] },
+        ],
+      ]),
+    };
+
+    const selected = selectCapturedWindows(specialLayout, [0]);
+
+    expect(Object.hasOwn(selected.workspaces, '__proto__')).toBe(true);
+    expect(selected.workspaces['__proto__'].windows).toEqual([
+      { command: 'editor', monitor: 0, position: 'left' },
+    ]);
+  });
 });

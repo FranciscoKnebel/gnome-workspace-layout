@@ -3,14 +3,10 @@
   "version": "0.1.0",
   "description": "GNOME Shell extension and CLI to capture and apply workspace window layouts.",
   "license": "GPL-3.0-or-later",
-  "type": "module",
   "bin": {
     "workspace-layout": "./bin/workspace-layout.js"
   },
-  "engines": {
-    "node": ">=22",
-    "npm": ">=10"
-  },
+  "type": "module",
   "scripts": {
     "build": "npm run clean && npm run build:shared && npm run build:extension && npm run build:prefs && npm run build:cli && npm run build:schema && npm run build:metadata",
     "build:shared": "tsc -p tsconfig.shared.json",
@@ -19,28 +15,38 @@
     "build:cli": "esbuild src/cli/workspace-layout.ts --bundle --format=esm --platform=node --target=node22 --banner:js='#!/usr/bin/env node' --outfile=bin/workspace-layout.js && chmod +x bin/workspace-layout.js",
     "build:schema": "mkdir -p dist/schema && cp schema/workspace-layout.schema.json dist/schema/workspace-layout.schema.json",
     "build:metadata": "cp extension/metadata.json dist/metadata.json",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "check": "npm run check:static && npm run test && npm run build",
+    "check:all": "npm run check && npm run test:coverage && npm run package:release",
+    "check:fast": "npm run check:static",
+    "check:ci-static": "npm run typecheck && npm run lint:ci && npm run format:check && npm run test:tooling",
+    "check:static": "npm run typecheck && npm run lint && npm run format:check && npm run test:tooling",
     "clean": "rm -rf bin dist lib coverage",
     "doctor": "node ./bin/workspace-layout.js doctor",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
     "install:local": "npm run build && node ./bin/workspace-layout.js install",
-    "lint": "eslint . && npm run format:check",
+    "lint": "oxlint --import-plugin --deny-warnings --report-unused-disable-directives",
+    "lint:ci": "npm run lint -- --format=github",
+    "lint:fix": "oxlint --import-plugin --fix",
     "package:release": "npm run build && bash scripts/package-release.sh",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:tooling": "node --test tests/tooling.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.extension.json"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
     "@types/node": "^26.1.0",
-    "@typescript-eslint/eslint-plugin": "^8.62.1",
-    "@typescript-eslint/parser": "^8.62.1",
+    "@vitest/coverage-v8": "^4.1.12",
     "ajv": "^8.20.0",
     "esbuild": "^0.28.1",
-    "eslint": "^10.6.0",
-    "globals": "^17.7.0",
-    "prettier": "^3.9.4",
+    "oxfmt": "^0.79.0",
+    "oxlint": "^1.95.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.9"
-  }
+  },
+  "engines": {
+    "node": ">=22",
+    "npm": ">=10"
+  },
+  "packageManager": "npm@11.20.0"
 }

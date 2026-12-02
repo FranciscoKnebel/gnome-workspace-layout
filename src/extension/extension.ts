@@ -139,26 +139,24 @@ export default class WorkspaceLayoutExtension extends Extension {
     factory: () => OperationResult,
     fallback: (error: unknown) => OperationResult = operationFailure,
   ): string {
-    return JSON.stringify(
-      this.operations.run(() => this.withFallback(factory, fallback)),
-    );
+    return this.respond(() => this.operations.run(factory), fallback);
   }
 
   private runRead(
     factory: () => OperationResult,
     fallback: (error: unknown) => OperationResult = operationFailure,
   ): string {
-    return JSON.stringify(this.withFallback(factory, fallback));
+    return this.respond(factory, fallback);
   }
 
-  private withFallback(
+  private respond(
     factory: () => OperationResult,
     fallback: (error: unknown) => OperationResult,
-  ): OperationResult {
+  ): string {
     try {
-      return factory();
+      return JSON.stringify(factory());
     } catch (error) {
-      return fallback(error);
+      return JSON.stringify(fallback(error));
     }
   }
 }

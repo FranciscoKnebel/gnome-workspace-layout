@@ -1,5 +1,5 @@
 import { copyLayout } from './copy.js';
-import type { LayoutFile, WindowPosition } from './layout.js';
+import type { LayoutFile, WindowPosition, WorkspaceLayout } from './layout.js';
 import { layoutWindowsInApplyOrder } from './layout.js';
 
 /**
@@ -23,7 +23,7 @@ export function selectCapturedWindows(
     throw new Error('Selection contains an invalid window number.');
   }
 
-  const workspaces: LayoutFile['workspaces'] = {};
+  const workspaces = new Map<string, WorkspaceLayout>();
   const sticky: NonNullable<LayoutFile['sticky']> = [];
 
   targets.forEach((target, index) => {
@@ -34,35 +34,39 @@ export function selectCapturedWindows(
     if (target.kind === 'sticky') {
       sticky.push(target.window);
     } else {
-      workspaces[target.workspaceName] ??= { windows: [] };
-      workspaces[target.workspaceName].windows.push(target.window);
+      const workspace = workspaces.get(target.workspaceName) ?? {
+        windows: [],
+      };
+      workspace.windows.push(target.window);
+      workspaces.set(target.workspaceName, workspace);
     }
   });
 
   return {
     ...(layout.$schema === undefined ? {} : { $schema: layout.$schema }),
     name: layout.name,
-    workspaces,
+    workspaces: Object.fromEntries(workspaces),
     ...(sticky.length > 0 ? { sticky } : {}),
   };
 }
 
 export function remapLayoutWorkspaces(
   layout: LayoutFile,
-  mapping: Readonly<Record<string, string>>,
+  mapping: ReadonlyMap<string, string>,
 ): LayoutFile {
-  const workspaces: LayoutFile['workspaces'] = {};
+  const workspaces = new Map<string, WorkspaceLayout>();
 
   for (const [workspaceName, workspace] of Object.entries(layout.workspaces)) {
-    const targetName = mapping[workspaceName] ?? workspaceName;
-    workspaces[targetName] ??= { windows: [] };
-    workspaces[targetName].windows.push(...workspace.windows);
+    const targetName = mapping.get(workspaceName) ?? workspaceName;
+    const target = workspaces.get(targetName) ?? { windows: [] };
+    target.windows.push(...workspace.windows);
+    workspaces.set(targetName, target);
   }
 
   return {
     ...(layout.$schema === undefined ? {} : { $schema: layout.$schema }),
     name: layout.name,
-    workspaces,
+    workspaces: Object.fromEntries(workspaces),
     ...(layout.sticky === undefined ? {} : { sticky: layout.sticky }),
   };
 }
