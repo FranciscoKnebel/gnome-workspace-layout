@@ -71,7 +71,7 @@ describe('CLI release tar validation', () => {
         { path: 'workspace-layout/workspace-layout', mode: '-rw-r--r--' },
       ]).errors,
     ).toContain(
-      'workspace-layout/workspace-layout must be executable in the archive',
+      'workspace-layout/workspace-layout must have the owner execute bit set in the archive',
     );
 
     expect(
@@ -83,6 +83,19 @@ describe('CLI release tar validation', () => {
       ]).errors,
     ).toContain(
       'CLI archive entry must be a regular file or directory: workspace-layout/workspace-layout',
+    );
+  });
+
+  it('requires execute permission for the archive owner', () => {
+    expect(
+      validateCliRelease([
+        ...validEntries.filter(
+          (entry) => entry.path !== 'workspace-layout/workspace-layout',
+        ),
+        { path: 'workspace-layout/workspace-layout', mode: '-rw-r-xr-x' },
+      ]).errors,
+    ).toContain(
+      'workspace-layout/workspace-layout must have the owner execute bit set in the archive',
     );
   });
 });

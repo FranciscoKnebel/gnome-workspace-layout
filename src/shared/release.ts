@@ -74,7 +74,9 @@ export function validateCliRelease(
     executable.mode[3] !== 'x' &&
     executable.mode[3] !== 's'
   ) {
-    errors.push(`${CLI_RELEASE_EXECUTABLE} must be executable in the archive`);
+    errors.push(
+      `${CLI_RELEASE_EXECUTABLE} must have the owner execute bit set in the archive`,
+    );
   }
   requireFile(entriesByPath, CLI_RELEASE_SCHEMA, errors);
 
