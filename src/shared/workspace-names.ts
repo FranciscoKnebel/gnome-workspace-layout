@@ -2,13 +2,20 @@ export function legacyWorkspaceName(index: number): string {
   return `Workspace ${index + 1}`;
 }
 
-export function workspaceMatchesName(
-  workspaceName: string,
-  index: number,
+export function findWorkspaceIndex(
+  workspaceNames: string[],
   requestedName: string,
-): boolean {
-  return (
-    workspaceName === requestedName ||
-    legacyWorkspaceName(index) === requestedName
-  );
+): number | null {
+  const configuredIndex = workspaceNames.indexOf(requestedName);
+  if (configuredIndex !== -1) {
+    return configuredIndex;
+  }
+
+  for (let index = 0; index < workspaceNames.length; index += 1) {
+    if (legacyWorkspaceName(index) === requestedName) {
+      return index;
+    }
+  }
+
+  return null;
 }

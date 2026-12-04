@@ -6,8 +6,8 @@ import { buildLaunchCommand } from '../shared/launch-command.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
 import {
+  findWorkspaceIndex,
   legacyWorkspaceName,
-  workspaceMatchesName,
 } from '../shared/workspace-names.js';
 import { DEFAULT_TIMEOUT_MS } from './constants.js';
 
@@ -29,13 +29,18 @@ export function getWindows(): any[] {
 
 export function findWorkspaceByName(name: string): any | null {
   const manager = global.workspace_manager;
+  const workspaces: any[] = [];
+
   for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    const workspace = manager.get_workspace_by_index(index);
-    if (workspaceMatchesName(getWorkspaceName(workspace), index, name)) {
-      return workspace;
-    }
+    workspaces.push(manager.get_workspace_by_index(index));
   }
-  return null;
+
+  const workspaceIndex = findWorkspaceIndex(
+    workspaces.map((workspace) => getWorkspaceName(workspace)),
+    name,
+  );
+
+  return workspaceIndex === null ? null : workspaces[workspaceIndex];
 }
 
 export function getWorkspaceName(workspace: any): string {

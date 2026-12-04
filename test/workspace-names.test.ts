@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  findWorkspaceIndex,
   legacyWorkspaceName,
-  workspaceMatchesName,
 } from '../src/shared/workspace-names.js';
 
 describe('workspace names', () => {
@@ -10,15 +10,23 @@ describe('workspace names', () => {
     expect(legacyWorkspaceName(3)).toBe('Workspace 4');
   });
 
-  it('matches the configured GNOME workspace name', () => {
-    expect(workspaceMatchesName('Dawntech', 1, 'Dawntech')).toBe(true);
+  it('matches configured GNOME workspace names', () => {
+    expect(
+      findWorkspaceIndex(['Principal', 'Dawntech', 'G&G'], 'Dawntech'),
+    ).toBe(1);
   });
 
   it('keeps accepting legacy fallback names', () => {
-    expect(workspaceMatchesName('Dawntech', 1, 'Workspace 2')).toBe(true);
+    expect(
+      findWorkspaceIndex(['Principal', 'Dawntech', 'G&G'], 'Workspace 2'),
+    ).toBe(1);
+  });
+
+  it('prefers configured names over earlier legacy aliases', () => {
+    expect(findWorkspaceIndex(['Work', 'Workspace 1'], 'Workspace 1')).toBe(1);
   });
 
   it('rejects unrelated workspace names', () => {
-    expect(workspaceMatchesName('Dawntech', 1, 'Principal')).toBe(false);
+    expect(findWorkspaceIndex(['Principal', 'Dawntech'], 'Games')).toBeNull();
   });
 });
