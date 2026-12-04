@@ -4,7 +4,7 @@ Thanks for helping improve Workspace Layout.
 
 ## Development Requirements
 
-- GNOME Shell 50 for manual extension testing.
+- GNOME Shell 50 or 51 for manual extension testing.
 - Node.js 22 or newer. Node.js 24+ is preferred.
 - npm 10 or newer.
 - `zip`, `unzip`, and `tar` for `npm run package:release`.

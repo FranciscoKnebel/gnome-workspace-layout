@@ -4,7 +4,7 @@ This repository contains a GNOME Shell extension and CLI named Workspace Layout.
 
 ## Operating Context
 
-- Target platform: Fedora/GNOME Wayland, initially GNOME Shell 50.
+- Target platform: Fedora/GNOME Wayland, GNOME Shell 50 and 51.
 - Public extension name: `Workspace Layout`.
 - Technical name and CLI command: `workspace-layout`.
 - GNOME extension UUID: `workspace-layout@franciscoknebel.com`.

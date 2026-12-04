@@ -13,8 +13,10 @@ It can also contain top-level sticky windows that are global to all workspaces.
 
 ## Workspace
 
-A GNOME workspace identified by its existing display name. The extension validates
-that every workspace referenced by a layout already exists.
+A GNOME workspace identified by its existing display name. The extension reads
+the name configured in GNOME and validates that every workspace referenced by a
+layout already exists. Layouts captured by older versions may use the fallback
+names `Workspace 1`, `Workspace 2`, and so on; those names remain accepted.
 
 ## Monitor Index
 

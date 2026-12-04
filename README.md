@@ -1,19 +1,19 @@
 # Workspace Layout
 
-Workspace Layout is a GNOME Shell 50 extension plus CLI for Fedora/GNOME Wayland.
+Workspace Layout is a GNOME Shell 50/51 extension plus CLI for Fedora/GNOME Wayland.
 It captures the current workspace/window arrangement and reapplies named layouts later.
 
 The command name is `workspace-layout`.
 
 ## Status
 
-This is an initial implementation for GNOME 50 / Fedora 44. It intentionally targets
-Wayland by doing window control inside a GNOME Shell extension instead of using
-external X11 tools such as `wmctrl` or `xdotool`.
+This is an initial implementation for GNOME Shell 50/51 on Fedora 44/45. It
+intentionally targets Wayland by doing window control inside a GNOME Shell
+extension instead of using external X11 tools such as `wmctrl` or `xdotool`.
 
 ## Requirements
 
-- GNOME Shell 50.
+- GNOME Shell 50 or 51.
 - Node.js 22 or newer. Node.js 24+ is preferred for development.
 - `npm`.
 - `gdbus`, available on typical GNOME/Fedora installs.
@@ -122,6 +122,8 @@ layout commands.
 - `apply` always launches new windows and only positions windows created by the command it just ran.
 - Existing windows are not reused, moved, closed, or minimized.
 - Workspaces are referenced by their existing GNOME names.
+- Layouts captured by older versions may use the fallback names `Workspace 1`,
+  `Workspace 2`, and so on. `apply` still accepts those names.
 - Missing workspaces or monitors are reported as errors, but the rest of the layout continues.
 - Sticky windows are applied after workspace-specific windows and use the same entry format.
 - Window matching defaults to `appId`/`wmClass`; titles are captured as information but not used by default.

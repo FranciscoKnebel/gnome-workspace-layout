@@ -1,9 +1,14 @@
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import type { Rect } from '../shared/geometry.js';
 import { buildLaunchCommand } from '../shared/launch-command.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
+import {
+  legacyWorkspaceName,
+  workspaceMatchesName,
+} from '../shared/workspace-names.js';
 import { DEFAULT_TIMEOUT_MS } from './constants.js';
 
 const WINDOW_METADATA_RETRY_MS = 50;
@@ -26,7 +31,7 @@ export function findWorkspaceByName(name: string): any | null {
   const manager = global.workspace_manager;
   for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
     const workspace = manager.get_workspace_by_index(index);
-    if (getWorkspaceName(workspace) === name) {
+    if (workspaceMatchesName(getWorkspaceName(workspace), index, name)) {
       return workspace;
     }
   }
@@ -34,7 +39,8 @@ export function findWorkspaceByName(name: string): any | null {
 }
 
 export function getWorkspaceName(workspace: any): string {
-  return workspace.get_name?.() ?? `Workspace ${workspace.index() + 1}`;
+  const index = workspace.index();
+  return Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index);
 }
 
 export function getActiveWorkspaceIndex(): number {
