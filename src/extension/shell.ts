@@ -5,6 +5,7 @@ import type { Rect } from '../shared/geometry.js';
 import { buildLaunchCommand } from '../shared/launch-command.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
+import { unmaximizeWindow } from './window-maximize.js';
 import {
   findWorkspaceIndex,
   legacyWorkspaceName,
@@ -240,7 +241,7 @@ export function placeWindow(window: any, rect: Rect): void {
   }
 
   if (window.maximized_horizontally || window.maximized_vertically) {
-    window.unmaximize(3);
+    unmaximizeWindow(window, Meta.MaximizeFlags.BOTH);
   }
 
   window.move_resize_frame(false, rect.x, rect.y, rect.width, rect.height);

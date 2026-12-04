@@ -1,19 +1,20 @@
 # Workspace Layout
 
-Workspace Layout is a GNOME Shell 50/51 extension plus CLI for Fedora/GNOME Wayland.
+Workspace Layout is a GNOME Shell 45 to 51 extension plus CLI for Fedora/GNOME Wayland.
 It captures the current workspace/window arrangement and reapplies named layouts later.
 
 The command name is `workspace-layout`.
 
 ## Status
 
-This is an initial implementation for GNOME Shell 50/51 on Fedora 44/45. It
-intentionally targets Wayland by doing window control inside a GNOME Shell
-extension instead of using external X11 tools such as `wmctrl` or `xdotool`.
+This is an initial implementation for GNOME Shell 45 to 51 on Fedora/GNOME
+Wayland. It intentionally targets Wayland by doing window control inside a
+GNOME Shell extension instead of using external X11 tools such as `wmctrl` or
+`xdotool`.
 
 ## Requirements
 
-- GNOME Shell 50 or 51.
+- GNOME Shell 45 to 51. GNOME Shell 45 is the minimum because extensions use ESM.
 - Node.js 22 or newer. Node.js 24+ is preferred for development.
 - `npm`.
 - `gdbus`, available on typical GNOME/Fedora installs.

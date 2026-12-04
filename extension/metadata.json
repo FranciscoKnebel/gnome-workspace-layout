@@ -2,7 +2,7 @@
   "uuid": "workspace-layout@franciscoknebel.com",
   "name": "Workspace Layout",
   "description": "Capture and apply named workspace layouts on GNOME Wayland.",
-  "shell-version": ["50", "51"],
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
   "url": "https://github.com/franciscoknebel/workspace-layout",
-  "version": 2
+  "version": 3
 }

@@ -15,11 +15,11 @@ function readMetadata(): ExtensionMetadata {
 }
 
 describe('extension metadata', () => {
-  it('declares support for GNOME Shell 50 and 51', () => {
+  it('declares support for GNOME Shell 45 to 51', () => {
     const metadata = readMetadata();
 
     expect(metadata['shell-version']).toEqual(
-      expect.arrayContaining(['50', '51']),
+      expect.arrayContaining(['45', '46', '47', '48', '49', '50', '51']),
     );
   });
 });
