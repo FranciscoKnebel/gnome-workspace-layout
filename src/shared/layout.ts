@@ -47,6 +47,11 @@ export type LayoutFile = {
   $schema?: string;
   name: string;
   sticky?: LayoutWindow[];
+  /**
+   * Keys are configured GNOME workspace names. Layouts captured before
+   * configured-name support can still use the legacy `Workspace N` fallback
+   * names; both forms are accepted when applying a layout.
+   */
   workspaces: Record<string, WorkspaceLayout>;
 };
 

@@ -11,6 +11,14 @@ const schema = JSON.parse(
 const ajv = new Ajv2020({ allErrors: true });
 const validateSchema = ajv.compile(schema);
 
+const singleWindow = {
+  windows: [{ command: 'gnome-terminal', monitor: 0, position: 'left' }],
+};
+
+const prototypeLikeWorkspaces = Object.fromEntries(
+  ['__proto__', 'constructor', 'toString'].map((name) => [name, singleWindow]),
+);
+
 const cases: Array<{ name: string; layout: unknown; valid: boolean }> = [
   {
     name: 'minimal command layout',
@@ -46,6 +54,25 @@ const cases: Array<{ name: string; layout: unknown; valid: boolean }> = [
           ],
         },
       },
+    },
+  },
+  {
+    name: 'configured and legacy workspace keys',
+    valid: true,
+    layout: {
+      name: 'trabalho',
+      workspaces: {
+        Principal: singleWindow,
+        'Workspace 2': singleWindow,
+      },
+    },
+  },
+  {
+    name: 'prototype-like workspace keys',
+    valid: true,
+    layout: {
+      name: 'trabalho',
+      workspaces: prototypeLikeWorkspaces,
     },
   },
   {
