@@ -7,7 +7,7 @@ const validMetadata = {
   name: 'Workspace Layout',
   description: 'Capture and apply named workspace layouts.',
   version: 1,
-  'shell-version': ['50', '51'],
+  'shell-version': ['45', '46', '47', '48', '49', '50', '51'],
 };
 
 describe('extension release validation', () => {
