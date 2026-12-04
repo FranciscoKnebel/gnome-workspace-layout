@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { unmaximizeWindow } from '../src/shared/window-maximize.js';
+import { unmaximizeWindow } from '../src/extension/window-maximize.js';
 
 describe('unmaximizeWindow', () => {
   it('uses set_unmaximize_flags on GNOME Shell 49 and newer', () => {

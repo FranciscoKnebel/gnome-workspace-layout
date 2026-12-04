@@ -5,7 +5,7 @@ import type { Rect } from '../shared/geometry.js';
 import { buildLaunchCommand } from '../shared/launch-command.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
-import { unmaximizeWindow } from '../shared/window-maximize.js';
+import { unmaximizeWindow } from './window-maximize.js';
 import {
   findWorkspaceIndex,
   legacyWorkspaceName,
