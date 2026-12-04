@@ -28,13 +28,7 @@ export function getWindows(): any[] {
 }
 
 export function findWorkspaceByName(name: string): any | null {
-  const manager = global.workspace_manager;
-  const workspaces: any[] = [];
-
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    workspaces.push(manager.get_workspace_by_index(index));
-  }
-
+  const workspaces = getWorkspaces();
   const workspaceIndex = findWorkspaceIndex(
     workspaces.map((workspace) => getWorkspaceName(workspace)),
     name,
@@ -43,9 +37,24 @@ export function findWorkspaceByName(name: string): any | null {
   return workspaceIndex === null ? null : workspaces[workspaceIndex];
 }
 
+export function getWorkspaceNames(): string[] {
+  return getWorkspaces().map((workspace) => getWorkspaceName(workspace));
+}
+
 export function getWorkspaceName(workspace: any): string {
   const index = workspace.index();
   return Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index);
+}
+
+function getWorkspaces(): any[] {
+  const manager = global.workspace_manager;
+  const workspaces: any[] = [];
+
+  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
+    workspaces.push(manager.get_workspace_by_index(index));
+  }
+
+  return workspaces;
 }
 
 export function getActiveWorkspaceIndex(): number {

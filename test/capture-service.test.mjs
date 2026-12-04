@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { capturedWindowDetails, getWindows, layoutExists, writeLayout } =
-  vi.hoisted(() => ({
-    capturedWindowDetails: vi.fn(),
-    getWindows: vi.fn(),
-    layoutExists: vi.fn(),
-    writeLayout: vi.fn(),
-  }));
+const {
+  capturedWindowDetails,
+  getWindows,
+  getWorkspaceNames,
+  layoutExists,
+  writeLayout,
+} = vi.hoisted(() => ({
+  capturedWindowDetails: vi.fn(),
+  getWindows: vi.fn(),
+  getWorkspaceNames: vi.fn(),
+  layoutExists: vi.fn(),
+  writeLayout: vi.fn(),
+}));
 
 vi.mock('../src/extension/layout-store.js', () => ({
   layoutExists,
@@ -22,6 +28,7 @@ vi.mock('../src/extension/shell.js', () => ({
   getWindows,
   getMonitorRect: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
   getWorkspaceName: () => 'Workspace 1',
+  getWorkspaceNames,
   isStickyWindow: () => false,
 }));
 
@@ -31,6 +38,7 @@ describe('captureLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getWindows.mockReturnValue([]);
+    getWorkspaceNames.mockReturnValue(['Workspace 1']);
   });
 
   it('rejects an existing layout without force', () => {
@@ -40,6 +48,20 @@ describe('captureLayout', () => {
       ok: false,
       errors: [
         'Layout already exists: trabalho. Use --force to replace it or choose another name.',
+      ],
+      messages: [],
+    });
+    expect(writeLayout).not.toHaveBeenCalled();
+  });
+
+  it('rejects duplicate workspace names before capturing', () => {
+    layoutExists.mockReturnValue(false);
+    getWorkspaceNames.mockReturnValue(['Work', 'Work']);
+
+    expect(captureLayout('trabalho', false, false)).toEqual({
+      ok: false,
+      errors: [
+        'Duplicate workspace names: Work. Rename the workspaces so each name is unique before capturing.',
       ],
       messages: [],
     });

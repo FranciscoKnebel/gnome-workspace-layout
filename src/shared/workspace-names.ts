@@ -2,6 +2,21 @@ export function legacyWorkspaceName(index: number): string {
   return `Workspace ${index + 1}`;
 }
 
+export function duplicateWorkspaceNames(names: string[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+
+  for (const name of names) {
+    if (seen.has(name)) {
+      duplicates.add(name);
+    } else {
+      seen.add(name);
+    }
+  }
+
+  return [...duplicates];
+}
+
 export function findWorkspaceIndex(
   workspaceNames: string[],
   requestedName: string,

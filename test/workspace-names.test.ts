@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  duplicateWorkspaceNames,
   findWorkspaceIndex,
   legacyWorkspaceName,
 } from '../src/shared/workspace-names.js';
@@ -28,5 +29,11 @@ describe('workspace names', () => {
 
   it('rejects unrelated workspace names', () => {
     expect(findWorkspaceIndex(['Principal', 'Dawntech'], 'Games')).toBeNull();
+  });
+
+  it('reports duplicate configured workspace names once', () => {
+    expect(duplicateWorkspaceNames(['Work', 'Games', 'Work', 'Games'])).toEqual(
+      ['Work', 'Games'],
+    );
   });
 });

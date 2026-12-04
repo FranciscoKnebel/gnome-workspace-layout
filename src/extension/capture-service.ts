@@ -5,6 +5,7 @@ import type {
   WindowMatch,
 } from '../shared/layout.js';
 import { validateLayout } from '../shared/layout.js';
+import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
 import { layoutExists, writeLayout } from './layout-store.js';
 import { schemaUri } from './paths.js';
 import type { OperationResult } from './result.js';
@@ -14,6 +15,7 @@ import {
   getMonitorRect,
   getWindows,
   getWorkspaceName,
+  getWorkspaceNames,
   isStickyWindow,
 } from './shell.js';
 
@@ -31,6 +33,16 @@ export function captureLayout(
       return result(
         [
           `Layout already exists: ${name}. Use --force to replace it or choose another name.`,
+        ],
+        [],
+      );
+    }
+
+    const duplicateNames = duplicateWorkspaceNames(getWorkspaceNames());
+    if (duplicateNames.length > 0) {
+      return result(
+        [
+          `Duplicate workspace names: ${duplicateNames.join(', ')}. Rename the workspaces so each name is unique before capturing.`,
         ],
         [],
       );
