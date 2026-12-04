@@ -23,6 +23,7 @@
     },
     "workspaces": {
       "type": "object",
+      "description": "Keys are configured GNOME workspace names. Layouts captured before configured-name support can still use the legacy Workspace 1, Workspace 2, ... fallback names; both forms are accepted.",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,

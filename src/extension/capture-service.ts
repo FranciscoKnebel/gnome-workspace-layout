@@ -3,8 +3,10 @@ import type {
   LayoutFile,
   LayoutWindow,
   WindowMatch,
+  WorkspaceLayout,
 } from '../shared/layout.js';
 import { validateLayout } from '../shared/layout.js';
+import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
 import { layoutExists, writeLayout } from './layout-store.js';
 import { schemaUri } from './paths.js';
 import type { OperationResult } from './result.js';
@@ -14,6 +16,7 @@ import {
   getMonitorRect,
   getWindows,
   getWorkspaceName,
+  getWorkspaceNames,
   isStickyWindow,
 } from './shell.js';
 
@@ -36,6 +39,17 @@ export function captureLayout(
       );
     }
 
+    const duplicateNames = duplicateWorkspaceNames(getWorkspaceNames());
+    if (duplicateNames.length > 0) {
+      return result(
+        [
+          `Duplicate workspace names: ${duplicateNames.join(', ')}. Rename the workspaces so each name is unique before capturing.`,
+        ],
+        [],
+      );
+    }
+
+    const workspaces = new Map<string, WorkspaceLayout>();
     const layout: LayoutFile = {
       $schema: schemaUri(),
       name,
@@ -59,9 +73,12 @@ export function captureLayout(
       }
 
       const workspaceName = getWorkspaceName(window.get_workspace());
-      layout.workspaces[workspaceName] ??= { windows: [] };
-      layout.workspaces[workspaceName].windows.push(entry);
+      const workspace = workspaces.get(workspaceName) ?? { windows: [] };
+      workspace.windows.push(entry);
+      workspaces.set(workspaceName, workspace);
     }
+
+    layout.workspaces = Object.fromEntries(workspaces);
 
     if (replacing && errors.length > 0) {
       return result(errors, messages);
