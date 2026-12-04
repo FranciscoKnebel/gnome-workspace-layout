@@ -3,6 +3,7 @@ import type {
   LayoutFile,
   LayoutWindow,
   WindowMatch,
+  WorkspaceLayout,
 } from '../shared/layout.js';
 import { validateLayout } from '../shared/layout.js';
 import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
@@ -48,6 +49,7 @@ export function captureLayout(
       );
     }
 
+    const workspaces = new Map<string, WorkspaceLayout>();
     const layout: LayoutFile = {
       $schema: schemaUri(),
       name,
@@ -71,9 +73,12 @@ export function captureLayout(
       }
 
       const workspaceName = getWorkspaceName(window.get_workspace());
-      layout.workspaces[workspaceName] ??= { windows: [] };
-      layout.workspaces[workspaceName].windows.push(entry);
+      const workspace = workspaces.get(workspaceName) ?? { windows: [] };
+      workspace.windows.push(entry);
+      workspaces.set(workspaceName, workspace);
     }
+
+    layout.workspaces = Object.fromEntries(workspaces);
 
     if (replacing && errors.length > 0) {
       return result(errors, messages);
