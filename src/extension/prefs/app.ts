@@ -1,9 +1,10 @@
+import { createAlert } from './alert.js';
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import type { LayoutSummary } from '../shared/layout-summary.js';
-import { workspaceLayoutPaths } from '../shared/paths.js';
-import type { RuntimeStatus } from '../shared/status.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
+import { workspaceLayoutPaths } from '../../shared/paths.js';
+import type { RuntimeStatus } from '../../shared/status.js';
 import { CapturePage } from './capture-page.js';
 import { APPLY_TIMEOUT_MS, ExtensionClient } from './client.js';
 import { EditorWindow } from './editor-window.js';
@@ -138,7 +139,7 @@ export class WorkspaceLayoutApp {
       'Applying now will skip the affected windows and report errors. Remap workspaces first to use the current workspace names.',
     );
 
-    const dialog = new Adw.AlertDialog({
+    const { dialog, present } = createAlert(this.window, {
       heading: 'Layout needs attention',
       body: lines.join('\n'),
     });
@@ -162,7 +163,7 @@ export class WorkspaceLayoutApp {
         this.applyLayout(summary.name);
       }
     });
-    dialog.present(this.window);
+    present();
   }
 
   private applyLayout(name: string): void {
@@ -301,6 +302,7 @@ export class WorkspaceLayoutApp {
 
   private openLayoutsFolder(): void {
     const fallbackPaths = workspaceLayoutPaths(
+      GLib.get_home_dir(),
       GLib.get_user_config_dir(),
       GLib.get_user_data_dir(),
     );

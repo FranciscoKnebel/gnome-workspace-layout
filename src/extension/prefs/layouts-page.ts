@@ -1,6 +1,6 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import type { LayoutSummary } from '../shared/layout-summary.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
 import { formatTimestamp, plural, RowGroup, singleLine } from './ui.js';
 
 type LayoutsPageOptions = {
@@ -48,15 +48,23 @@ export class LayoutsPage {
     this.page.add(this.listGroup);
     this.page.add(this.actionsGroup);
 
-    this.captureRow = new Adw.ButtonRow({
+    this.captureRow = new Adw.ActionRow({
+      activatable: true,
       title: 'Capture the current arrangement',
     });
-    this.captureRow.set_end_icon_name('camera-photo-symbolic');
+    this.captureRow.add_suffix(
+      new Gtk.Image({ icon_name: 'camera-photo-symbolic' }),
+    );
     this.captureRow.connect('activated', this.options.onCapture);
     this.actionsGroup.add(this.captureRow);
 
-    this.refreshRow = new Adw.ButtonRow({ title: 'Refresh list' });
-    this.refreshRow.set_end_icon_name('view-refresh-symbolic');
+    this.refreshRow = new Adw.ActionRow({
+      activatable: true,
+      title: 'Refresh list',
+    });
+    this.refreshRow.add_suffix(
+      new Gtk.Image({ icon_name: 'view-refresh-symbolic' }),
+    );
     this.refreshRow.connect('activated', this.options.onRefresh);
     this.actionsGroup.add(this.refreshRow);
   }
