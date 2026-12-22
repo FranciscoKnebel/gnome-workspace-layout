@@ -1,4 +1,5 @@
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import type { Rect } from '../shared/geometry.js';
 import { buildLaunchCommand } from '../shared/launch-command.js';
@@ -6,6 +7,11 @@ import type { LayoutWindow } from '../shared/layout.js';
 import type { MonitorStatus, WorkspaceStatus } from '../shared/status.js';
 import { detectLaunchedWindow } from '../shared/window-detection.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
+import { unmaximizeWindow } from './window-maximize.js';
+import {
+  findWorkspaceIndex,
+  legacyWorkspaceName,
+} from '../shared/workspace-names.js';
 import { DEFAULT_TIMEOUT_MS } from './constants.js';
 
 const activeWindowWaitCancels = new Set<() => void>();
@@ -24,18 +30,23 @@ export function getWindows(): any[] {
 }
 
 export function findWorkspaceByName(name: string): any | null {
-  const manager = global.workspace_manager;
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    const workspace = manager.get_workspace_by_index(index);
-    if (getWorkspaceName(workspace) === name) {
-      return workspace;
-    }
-  }
-  return null;
+  const index = findWorkspaceIndex(getWorkspaceNames(), name);
+  return index === null
+    ? null
+    : global.workspace_manager.get_workspace_by_index(index);
+}
+
+export function getWorkspaceNames(): string[] {
+  return Array.from(
+    { length: getWorkspaceCount() },
+    (_, index) =>
+      Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index),
+  );
 }
 
 export function getWorkspaceName(workspace: any): string {
-  return workspace.get_name?.() ?? `Workspace ${workspace.index() + 1}`;
+  const index = workspace.index();
+  return Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index);
 }
 
 export function getActiveWorkspaceIndex(): number {
@@ -63,19 +74,12 @@ export function getMonitors(): MonitorStatus[] {
 }
 
 export function getWorkspaces(): WorkspaceStatus[] {
-  const manager = global.workspace_manager;
   const activeIndex = getActiveWorkspaceIndex();
-  const workspaces: WorkspaceStatus[] = [];
-
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    workspaces.push({
-      index,
-      name: getWorkspaceName(manager.get_workspace_by_index(index)),
-      active: index === activeIndex,
-    });
-  }
-
-  return workspaces;
+  return getWorkspaceNames().map((name, index) => ({
+    index,
+    name,
+    active: index === activeIndex,
+  }));
 }
 
 export function windowKey(window: any): string {
@@ -128,6 +132,7 @@ export async function launchAndWaitForNewWindow(
     throw new Error('Window wait cancelled because the extension is disabled');
   }
   return detectLaunchedWindow({
+    getExistingWindows: () => global.display.list_all_windows(),
     getWindows,
     key: windowKey,
     matches: (window, pid) =>
@@ -182,7 +187,7 @@ export function placeWindow(window: any, rect: Rect): void {
   }
 
   if (window.maximized_horizontally || window.maximized_vertically) {
-    window.unmaximize(3);
+    unmaximizeWindow(window, Meta.MaximizeFlags.BOTH);
   }
 
   window.move_resize_frame(false, rect.x, rect.y, rect.width, rect.height);

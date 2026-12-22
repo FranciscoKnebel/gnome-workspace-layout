@@ -53,12 +53,27 @@ describe('summarizeLayout', () => {
     });
   });
 
+  it('resolves a legacy workspace name just like apply', () => {
+    const summary = summarizeLayout(
+      {
+        name: 'old',
+        workspaces: {
+          'Workspace 2': {
+            windows: [{ command: 'chat', monitor: 0, position: 'full' }],
+          },
+        },
+      },
+      environment,
+    );
+    expect(summary.missingWorkspaces).toEqual([]);
+  });
+
   it('reports missing workspaces and monitors without dropping the layout', () => {
     const summary = summarizeLayout(
       {
         name: 'antigo',
         workspaces: {
-          'Workspace 2': {
+          'Workspace 3': {
             windows: [{ command: 'editor', monitor: 2, position: 'left' }],
           },
           Dev: {
@@ -70,7 +85,7 @@ describe('summarizeLayout', () => {
     );
 
     expect(summary.valid).toBe(true);
-    expect(summary.missingWorkspaces).toEqual(['Workspace 2']);
+    expect(summary.missingWorkspaces).toEqual(['Workspace 3']);
     expect(summary.missingMonitors).toEqual([2]);
   });
 

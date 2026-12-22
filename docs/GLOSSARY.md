@@ -49,8 +49,10 @@ happen inside the extension over D-Bus.
 
 ## Workspace
 
-A GNOME workspace identified by its existing display name. The extension validates
-that every workspace referenced by a layout already exists.
+A GNOME workspace identified by its existing display name. The extension reads
+the name configured in GNOME and validates that every workspace referenced by a
+layout already exists. Layouts captured by older versions may use the fallback
+names `Workspace 1`, `Workspace 2`, and so on; those names remain accepted.
 
 ## Monitor Index
 
@@ -90,8 +92,8 @@ The command that captures the current window arrangement into a layout file.
 For each application, it prefers a usable desktop `new-window` action, then a
 sanitized `flatpak run` command from the main desktop `Exec` entry, then a
 `gtk-launch` fallback when a desktop entry is available. Sanitization removes
-desktop field codes and file-forwarding markers while preserving browser profile
-and PWA arguments. Unsupported Exec syntax falls back to the desktop launcher.
+standalone desktop field codes and empty forwarding groups. It preserves literal
+file arguments, browser profiles and PWA arguments. Unsupported Exec syntax falls back to the desktop launcher.
 
 ## Launch Command
 
