@@ -17,6 +17,7 @@ external X11 tools such as `wmctrl` or `xdotool`.
 - Node.js 22 or newer. Node.js 24+ is preferred for development.
 - `npm`.
 - `gdbus`, available on typical GNOME/Fedora installs.
+- Linux with `/proc/self/fd` and GioUnix for reading desktop entries.
 - `zip`, `unzip`, and `tar` when building release artifacts.
 
 ## Install For Development
@@ -171,6 +172,10 @@ The installed JSON Schema lives in:
 
 A layout file can contain up to 1 MiB (1,048,576 bytes) of UTF-8 JSON. The
 extension saves compact JSON when indentation alone would exceed the limit.
+Capture can preview up to 32 MiB of compact layout JSON in Preferences. The CLI
+accepts responses up to 16 MiB. For a larger capture, select fewer windows
+before saving.
+
 Layouts marks oversized files as invalid. Reduce them in a text editor or move
 them out of the layouts directory. Validation shows up to 20 messages and
 indicates when more errors were omitted.
@@ -230,6 +235,11 @@ with only sticky windows is valid when `workspaces` is `{}`.
 Set `timeoutMs` to an integer from 1 to 4,294,967,295 to change how long the
 extension waits for each new window, in milliseconds. The default is 10,000
 milliseconds. For example, `"timeoutMs": 30000` allows 30 seconds.
+
+Capture records the window state first, then reads each application's desktop
+entry once per capture. It accepts regular UTF-8 files up to 256 KiB, including
+links to regular files. Missing, invalid, oversized or changing entries leave
+the app ID available for GNOME Shell to launch directly.
 
 When capturing a window, `setup` prefers the desktop entry's `new-window`
 action when one exists. This avoids desktop launchers that only focus an

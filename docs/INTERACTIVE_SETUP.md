@@ -31,7 +31,9 @@ be saved. A capture error aborts the wizard without saving, even if some windows
 could be captured. Forced replacement never saves an incomplete capture.
 
 The CLI accepts responses up to 16 MiB. Use Capture in Preferences for
-larger previews. Before confirmation the CLI measures the UTF-8 byte length of the quoted
+larger previews. The extension checks for a maximum of 32 MiB of compact
+layout JSON before serializing the preview. Repeated launch commands count
+once per window. Before confirmation the CLI measures the UTF-8 byte length of the quoted
 `gdbus` argument, including JSON and GVariant escaping. If it exceeds 131,071
 bytes the wizard asks for a smaller selection. Capture in Preferences sends
 the JSON directly over D-Bus and avoids the CLI argument limit. The selected
@@ -61,7 +63,14 @@ The interface is `com.franciscoknebel.WorkspaceLayout` at object path
   and validates the selection, rejects zero selected windows, checks overwrite
   protection again, and writes using the existing atomic layout store.
 
-Each extension operation is gated separately. No gate is held while the CLI
+Preview takes the window snapshot before reading any desktop entries. The
+extension resolves each application once per capture. It reads a regular
+desktop file asynchronously from a checked descriptor, up to 256 KiB.
+Exported desktop links can point to regular files. A named pipe or an
+unreadable launcher leaves the command unset, preserving the app ID. Disabling the extension
+cancels pending lookups and prevents saving the partial snapshot.
+
+Saving takes the same operation gate as setup and apply. No gate is held while the CLI
 waits for input, and abandoning a preview requires no extension-side cleanup.
 If a layout appears after preview, saving without `--force` still rejects the
 overwrite. With `--force`, confirmation authorizes replacing the file at save

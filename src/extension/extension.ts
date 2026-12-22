@@ -30,9 +30,11 @@ export default class WorkspaceLayoutExtension extends Extension {
   private dbusObject: any = null;
   private busOwnerId = 0;
   private operations = new OperationGate();
+  private fileRequests: any;
 
   override enable(): void {
     enableWindowWaits();
+    this.fileRequests = new Gio.Cancellable();
 
     const iface = Gio.DBusExportedObject.wrapJSObject(DBUS_XML, this);
     iface.export(Gio.DBus.session, OBJECT_PATH);
@@ -49,6 +51,7 @@ export default class WorkspaceLayoutExtension extends Extension {
 
   override disable(): void {
     cancelWindowWaits();
+    this.fileRequests.cancel();
 
     if (this.dbusObject !== null) {
       this.dbusObject.unexport();
@@ -63,38 +66,47 @@ export default class WorkspaceLayoutExtension extends Extension {
     console.log('Workspace Layout disabled');
   }
 
-  async ApplyAsync([name]: [string], invocation: any): Promise<void> {
-    try {
-      const result = await this.operations.runAsync(() => applyLayout(name));
-      invocation.return_value(
-        new GLib.Variant('(s)', [JSON.stringify(result)]),
-      );
-    } catch (error) {
-      invocation.return_dbus_error(
-        'com.franciscoknebel.WorkspaceLayout.Error',
-        String(error),
-      );
-    }
+  ApplyAsync([name]: [string], invocation: any): Promise<void> {
+    return this.runGated(invocation, () =>
+      applyLayout(name, this.fileRequests),
+    );
   }
 
-  Setup(name: string, includeMinimized: boolean): string {
-    return this.runGated(() => captureLayout(name, includeMinimized, false));
+  SetupAsync(
+    [name, includeMinimized]: [string, boolean],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      captureLayout(name, includeMinimized, false, this.fileRequests),
+    );
   }
 
-  SetupForce(name: string, includeMinimized: boolean): string {
-    return this.runGated(() => captureLayout(name, includeMinimized, true));
+  SetupForceAsync(
+    [name, includeMinimized]: [string, boolean],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      captureLayout(name, includeMinimized, true, this.fileRequests),
+    );
   }
 
-  PreviewSetup(
-    name: string,
-    includeMinimized: boolean,
-    force: boolean,
-  ): string {
-    return this.runRead(() => previewCapture(name, includeMinimized, force));
+  PreviewSetupAsync(
+    [name, includeMinimized, force]: [string, boolean, boolean],
+    invocation: any,
+  ): Promise<void> {
+    const requests = this.fileRequests;
+    return this.reply(invocation, () =>
+      previewCapture(name, includeMinimized, force, requests),
+    );
   }
 
-  SaveSetup(layout: string, force: boolean): string {
-    return this.runGated(() => saveCapture(layout, force));
+  SaveSetupAsync(
+    [layout, force]: [string, boolean],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      saveCapture(layout, force, this.fileRequests),
+    );
   }
 
   Doctor(): string {
@@ -123,8 +135,8 @@ export default class WorkspaceLayoutExtension extends Extension {
     );
   }
 
-  DeleteLayout(name: string): string {
-    return this.runGated(() => {
+  DeleteLayoutAsync([name]: [string], invocation: any): Promise<void> {
+    return this.runGated(invocation, async () => {
       const path = deleteLayout(name);
       return result([], [`Deleted ${path}`]);
     });
@@ -147,11 +159,26 @@ export default class WorkspaceLayoutExtension extends Extension {
   }
 
   private runGated(
-    factory: () => OperationResult,
-    fallback: (error: unknown) => OperationResult = operationFailure,
-  ): string {
-    return JSON.stringify(
-      this.operations.run(() => this.withFallback(factory, fallback)),
+    invocation: any,
+    factory: () => Promise<OperationResult>,
+  ): Promise<void> {
+    return this.reply(invocation, () => this.operations.run(factory));
+  }
+
+  private async reply(
+    invocation: any,
+    operation: () => Promise<OperationResult>,
+    fallback: (error: unknown) => OperationResult = (error) =>
+      result([String(error)], []),
+  ): Promise<void> {
+    let response: OperationResult;
+    try {
+      response = await operation();
+    } catch (error) {
+      response = fallback(error);
+    }
+    invocation.return_value(
+      new GLib.Variant('(s)', [JSON.stringify(response)]),
     );
   }
 
