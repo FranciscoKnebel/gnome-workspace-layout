@@ -33,7 +33,7 @@ export function summarizeLayout(
   environment: LayoutEnvironment,
   metadata: LayoutSummaryMetadata = {},
 ): LayoutSummary {
-  const validation = validateLayout(layout);
+  const validation = validateLayout(layout, metadata.name);
   const workspaces = readWorkspaceNames(layout);
   const windows = readWindows(layout);
   const monitors = [

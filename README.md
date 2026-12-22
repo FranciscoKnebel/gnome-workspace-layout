@@ -142,6 +142,33 @@ The installed JSON Schema lives in:
 ~/.local/share/workspace-layout/schema/workspace-layout.schema.json
 ```
 
+A layout file can contain up to 1 MiB (1,048,576 bytes) of UTF-8 JSON. The
+extension saves compact JSON when indentation alone would exceed the limit.
+Layouts marks oversized files as invalid. Reduce them in a text editor or move
+them out of the layouts directory. Validation shows up to 20 messages and
+indicates when more errors were omitted.
+
+Save layouts as UTF-8. If Layouts reports a decoding error, reopen the file
+with the correct encoding in a text editor and convert it to UTF-8. Apply,
+Edit and Remap refuse files with invalid bytes. Delete remains available.
+
+Use valid Unicode in all strings, including workspace names. JSON escapes
+that produce a NUL (`\u0000`) or an unpaired surrogate (such as `\ud800` on its
+own) are invalid. This prevents a command from being truncated or a file name
+from changing when GNOME reads it. Emoji and the literal character U+FFFD
+are supported.
+
+Layout names must fit in 250 UTF-8 bytes so that the file name fits in 255
+bytes with `.json`. For example, 62 four-byte emoji followed by `ab` fit.
+Adding a 63rd four-byte emoji in place of `ab` exceeds the limit. The CLI and
+preferences check the name before starting a capture.
+
+When editing JSON by hand, keep the `name` field equal to the file name without
+`.json`. For example, `trabalho.json` must contain `"name": "trabalho"`. A mismatch
+marks the layout invalid and blocks applying or editing it. Only fields defined
+by the schema are accepted. Optional `label` and `title` values must be strings
+and `minimized` must be a boolean.
+
 Layouts may also define top-level `sticky` windows. A sticky window is launched
 once, positioned, and then marked as visible on every GNOME workspace. Use this
 for tools that should follow you across workspaces, such as a terminal, chat,
@@ -173,6 +200,10 @@ be a boolean. Validation rejects other types before saving through D-Bus.
 `apply` creates workspace-specific windows first, then sticky windows. A layout
 with only sticky windows is valid when `workspaces` is `{}`.
 
+Set `timeoutMs` to an integer from 1 to 4,294,967,295 to change how long the
+extension waits for each new window, in milliseconds. The default is 10,000
+milliseconds. For example, `"timeoutMs": 30000` allows 30 seconds.
+
 When capturing a window, `setup` prefers the desktop entry's `new-window`
 action when one exists. This avoids desktop launchers that only focus an
 existing application window. For Flatpak entries without that action, it uses
@@ -201,7 +232,7 @@ neither an app ID nor a usable command continue to be skipped by capture.
   launch, retries incomplete metadata, and performs a final scan at timeout
   with a 150 ms grace period. Disabling the extension cancels outstanding waits.
 - Workspaces are referenced by their existing GNOME names.
-- Layout names are 1 to 64 Unicode scalar values, cannot start or end with whitespace, cannot be `.` or `..`, and cannot contain path separators or control characters.
+- Layout names are 1 to 64 Unicode code points and at most 250 UTF-8 bytes. They cannot start or end with whitespace, be `.` or `..`, or contain path separators or control characters.
 - Layouts captured by older versions may use the fallback names `Workspace 1`,
   `Workspace 2`, and so on. `apply` still accepts those names.
 - Missing workspaces or monitors are reported as errors, but the rest of the layout continues.
@@ -210,7 +241,8 @@ neither an app ID nor a usable command continue to be skipped by capture.
 - Captured windows without an application ID or a usable launch command are skipped.
 - A command-only entry is matched to the process started by apply. Add `appId` or `match` when the command delegates window creation to another process.
 - Position presets are `full`, `left`, `right`, `top`, `bottom`, and `center`.
-- Custom positions are stored as monitor-relative percentages.
+- Custom positions are stored as monitor-relative percentages. Each dimension
+  resolves to at least one pixel. Rounding keeps fitting rectangles on screen.
 - The visual editor changes only layout files. It never repositions live windows and adds no new layout-format fields.
 
 ## Development

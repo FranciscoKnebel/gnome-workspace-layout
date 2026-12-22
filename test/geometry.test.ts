@@ -13,6 +13,19 @@ describe('resolvePosition', () => {
     });
   });
 
+  it('fits both rounded halves of an odd-sized monitor at a negative origin', () => {
+    const screen = { x: -1365, y: -767, width: 1365, height: 767 };
+    expect(
+      resolvePosition({ x: 0.5, y: 0.5, width: 0.5, height: 0.5 }, screen),
+    ).toEqual({ x: -683, y: -384, width: 683, height: 384 });
+  });
+
+  it('keeps intentional overflow while leaving at least one pixel visible', () => {
+    expect(
+      resolvePosition({ x: 0.75, y: 1, width: 0.5, height: 0.5 }, monitor),
+    ).toEqual({ x: 1540, y: 1129, width: 960, height: 540 });
+  });
+
   it('resolves relative rectangles', () => {
     expect(
       resolvePosition({ x: 0.25, y: 0.1, width: 0.5, height: 0.8 }, monitor),

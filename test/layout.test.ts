@@ -8,6 +8,24 @@ import {
 } from '../src/shared/layout.js';
 
 describe('validateLayout', () => {
+  it('bounds invalid entry and field diagnostics before expanding the rest of a large list', () => {
+    const name = 'W'.repeat(4096);
+    const windows = Array(32768).fill(null);
+    Object.defineProperty(windows, 100, {
+      get() {
+        throw new Error('validation ran past its diagnostic limit');
+      },
+    });
+    const result = validateLayout({
+      name: 'Invalid',
+      workspaces: { [name]: { windows, [name]: true } },
+    });
+    expect(result.truncated).toBe(true);
+    expect(result.errors).toHaveLength(20);
+    expect(result.errors.at(-1)).toContain('truncated');
+    expect(result.errors.every((message) => message.length <= 256)).toBe(true);
+  });
+
   it('accepts a minimal valid layout', () => {
     const result = validateLayout({
       name: 'trabalho',
@@ -187,6 +205,17 @@ describe('validateLayoutName', () => {
     expect(validateLayoutName('a'.repeat(LAYOUT_NAME_MAX_LENGTH + 1))).toEqual([
       `name must be at most ${LAYOUT_NAME_MAX_LENGTH} characters long`,
     ]);
+  });
+
+  it('reserves five filename bytes for .json even with 64 code points', () => {
+    const prefix = '🪟'.repeat(62);
+    expect(validateLayoutName(prefix + 'ab')).toEqual([]);
+    expect(validateLayoutName(prefix + 'é')).toEqual([]);
+    for (const name of [prefix + '界', prefix + 'aé', prefix + '🪟']) {
+      expect(validateLayoutName(name)).toEqual([
+        'name must be at most 250 UTF-8 bytes long',
+      ]);
+    }
   });
 
   it('reports invalid names through validateLayout', () => {

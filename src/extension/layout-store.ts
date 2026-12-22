@@ -1,7 +1,14 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import type { LayoutFile } from '../shared/layout.js';
-import { validateLayoutName } from '../shared/layout.js';
+import {
+  checkLayoutSize,
+  checkLayoutText,
+  parseLayoutDocument,
+  fitsLayoutFile,
+  assertLayout,
+  validateLayoutName,
+} from '../shared/layout.js';
 import type {
   LayoutEnvironment,
   LayoutSummary,
@@ -14,18 +21,41 @@ export function layoutExists(name: string): boolean {
 }
 
 export function readLayout(name: string): unknown {
-  return readLayoutFile(layoutPath(name));
+  const layout = readLayoutFile(layoutPath(name));
+  assertLayout(layout, name);
+  return layout;
 }
 
 function readLayoutFile(path: string): unknown {
-  const [, contents] = GLib.file_get_contents(path);
-  return JSON.parse(new TextDecoder().decode(contents));
+  const file = Gio.File.new_for_path(path);
+  const info = file.query_info(
+    'standard::size,standard::type',
+    Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+    null,
+  );
+  if (info.get_file_type() !== Gio.FileType.REGULAR)
+    throw new Error('Expected a regular layout file.');
+  const size = info.get_size();
+  checkLayoutSize(size);
+  const stream = file.read(null);
+  try {
+    const contents = stream.read_bytes(size + 1, null).get_data();
+    if (!contents || contents.byteLength !== size)
+      throw new Error('Layout changed during the read.');
+    return parseLayoutDocument(contents);
+  } finally {
+    stream.close(null);
+  }
 }
 
 export function writeLayout(name: string, layout: LayoutFile): string {
   ensureDirectory(layoutsDir());
   const path = layoutPath(name);
-  GLib.file_set_contents(path, `${JSON.stringify(layout, null, 2)}\n`);
+  assertLayout(layout, name);
+  const indented = `${JSON.stringify(layout, null, 2)}\n`;
+  const text = fitsLayoutFile(indented) ? indented : JSON.stringify(layout);
+  checkLayoutText(text);
+  GLib.file_set_contents(path, text);
   return path;
 }
 
