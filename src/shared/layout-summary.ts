@@ -1,4 +1,5 @@
 import { isNonNegativeInteger, isRecord } from './objects.js';
+import { findWorkspaceIndex } from './workspace-names.js';
 import { validateLayout } from './layout.js';
 
 export type LayoutEnvironment = {
@@ -55,7 +56,8 @@ export function summarizeLayout(
     valid: validation.errors.length === 0,
     errors: validation.errors,
     missingWorkspaces: workspaces.filter(
-      (workspace) => !environment.workspaces.includes(workspace),
+      (workspace) =>
+        findWorkspaceIndex(environment.workspaces, workspace) === null,
     ),
     missingMonitors: monitors.filter(
       (monitor) => !environment.monitors.includes(monitor),

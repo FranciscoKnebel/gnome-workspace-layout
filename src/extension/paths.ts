@@ -7,22 +7,24 @@ export function layoutPath(name: string): string {
   return joinPath(layoutsDir(), `${name}.json`);
 }
 
-export function layoutsDir(): string {
+export function userPaths() {
   return workspaceLayoutPaths(
+    GLib.get_home_dir(),
     GLib.get_user_config_dir(),
     GLib.get_user_data_dir(),
-  ).layoutsDir;
+  );
+}
+
+export function layoutsDir(): string {
+  return userPaths().layoutsDir;
 }
 
 export function schemaUri(): string {
-  return `file://${schemaPath()}`;
+  return GLib.filename_to_uri(schemaPath(), null);
 }
 
 export function schemaPath(): string {
-  return workspaceLayoutPaths(
-    GLib.get_user_config_dir(),
-    GLib.get_user_data_dir(),
-  ).schemaPath;
+  return userPaths().schemaPath;
 }
 
 export function ensureDirectory(path: string): void {
