@@ -30,5 +30,7 @@ test -f "release/workspace-layout/schema/workspace-layout.schema.json"
 
 node scripts/validate-release.mjs \
   "release/workspace-layout@franciscoknebel.com.zip"
+node scripts/validate-cli-release.mjs \
+  "release/workspace-layout-cli-and-schema.tar.gz"
 
 echo "Release artifacts written to release/."
