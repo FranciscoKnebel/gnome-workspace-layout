@@ -22,7 +22,7 @@ export function selectCapturedWindows(
     throw new Error('Selection contains an invalid window number.');
   }
 
-  const workspaces: LayoutFile['workspaces'] = {};
+  const workspaces: LayoutFile['workspaces'] = Object.create(null);
   const sticky: NonNullable<LayoutFile['sticky']> = [];
 
   targets.forEach((target, index) => {

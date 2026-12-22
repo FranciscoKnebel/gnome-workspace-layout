@@ -1,7 +1,8 @@
+import { createAlert } from './alert.js';
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
-import type { LayoutWindow, WindowPosition } from '../shared/layout.js';
-import type { OperationResult } from '../shared/result.js';
+import type { LayoutWindow, WindowPosition } from '../../shared/layout.js';
+import type { OperationResult } from '../../shared/result.js';
 
 export function showResult(
   parent: any,
@@ -12,7 +13,7 @@ export function showResult(
     ...operationResult.messages,
     ...operationResult.errors.map((error) => `Error: ${error}`),
   ];
-  const dialog = new Adw.AlertDialog({
+  const { dialog, present } = createAlert(parent, {
     heading,
     body:
       lines.length > 0
@@ -22,15 +23,15 @@ export function showResult(
   dialog.add_response('close', 'Close');
   dialog.set_default_response('close');
   dialog.set_close_response('close');
-  dialog.present(parent);
+  present();
 }
 
 export function showError(parent: any, heading: string, message: string): void {
-  const dialog = new Adw.AlertDialog({ heading, body: message });
+  const { dialog, present } = createAlert(parent, { heading, body: message });
   dialog.add_response('close', 'Close');
   dialog.set_default_response('close');
   dialog.set_close_response('close');
-  dialog.present(parent);
+  present();
 }
 
 export function confirmDestructive(
@@ -40,7 +41,7 @@ export function confirmDestructive(
   actionLabel: string,
   onConfirm: () => void,
 ): void {
-  const dialog = new Adw.AlertDialog({ heading, body });
+  const { dialog, present } = createAlert(parent, { heading, body });
   dialog.add_response('cancel', 'Cancel');
   dialog.add_response('confirm', actionLabel);
   dialog.set_response_appearance('confirm', Adw.ResponseAppearance.DESTRUCTIVE);
@@ -51,7 +52,7 @@ export function confirmDestructive(
       onConfirm();
     }
   });
-  dialog.present(parent);
+  present();
 }
 
 /**

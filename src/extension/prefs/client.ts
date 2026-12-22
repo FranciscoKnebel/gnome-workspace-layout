@@ -1,9 +1,9 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import type { LayoutFile } from '../shared/layout.js';
-import type { LayoutSummary } from '../shared/layout-summary.js';
-import type { OperationResult } from '../shared/result.js';
-import type { RuntimeStatus } from '../shared/status.js';
+import type { LayoutFile } from '../../shared/layout.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
+import type { OperationResult } from '../../shared/result.js';
+import type { RuntimeStatus } from '../../shared/status.js';
 
 const BUS_NAME = 'com.franciscoknebel.WorkspaceLayout';
 const OBJECT_PATH = '/com/franciscoknebel/WorkspaceLayout';

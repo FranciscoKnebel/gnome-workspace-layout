@@ -25,6 +25,15 @@ const layout: LayoutFile = {
 };
 
 describe('selectCapturedWindows', () => {
+  it('keeps a workspace whose name is also an inherited property', () => {
+    const workspaces = { ['__proto__']: layout.workspaces.Code };
+    const selected = selectCapturedWindows({ ...layout, workspaces }, [0]);
+    expect(Object.hasOwn(selected.workspaces, '__proto__')).toBe(true);
+    expect(selected.workspaces['__proto__'].windows).toEqual([
+      layout.workspaces.Code.windows[0],
+    ]);
+  });
+
   it('keeps selected windows and their state, pruning unselected workspaces', () => {
     const before = structuredClone(layout);
 

@@ -3,15 +3,15 @@ import Gtk from 'gi://Gtk';
 import {
   selectCapturedWindows,
   type CapturePreview,
-} from '../shared/capture.js';
+} from '../../shared/capture.js';
 import {
   layoutWindowsInApplyOrder,
   validateLayoutName,
   type LayoutFile,
   type LayoutWindowTarget,
-} from '../shared/layout.js';
-import type { LayoutSummary } from '../shared/layout-summary.js';
-import type { OperationResult } from '../shared/result.js';
+} from '../../shared/layout.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
+import type { OperationResult } from '../../shared/result.js';
 import type { ExtensionClient } from './client.js';
 import { formatWindowDetails, formatWindowTitle, singleLine } from './ui.js';
 

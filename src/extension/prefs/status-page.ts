@@ -1,7 +1,7 @@
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
-import type { RuntimeStatus } from '../shared/status.js';
+import type { RuntimeStatus } from '../../shared/status.js';
 import { singleLine } from './ui.js';
 
 type StatusPageOptions = {

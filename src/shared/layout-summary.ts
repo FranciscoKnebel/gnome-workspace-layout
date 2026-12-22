@@ -1,3 +1,4 @@
+import { findWorkspaceIndex } from './workspace-names.js';
 import type { LayoutFile } from './layout.js';
 import { validateLayout } from './layout.js';
 
@@ -55,7 +56,8 @@ export function summarizeLayout(
     valid: validation.errors.length === 0,
     errors: validation.errors,
     missingWorkspaces: workspaces.filter(
-      (workspace) => !environment.workspaces.includes(workspace),
+      (workspace) =>
+        findWorkspaceIndex(environment.workspaces, workspace) === null,
     ),
     missingMonitors: monitors.filter(
       (monitor) => !environment.monitors.includes(monitor),
@@ -68,10 +70,12 @@ export function remapLayoutWorkspaces(
   layout: LayoutFile,
   mapping: Readonly<Record<string, string>>,
 ): LayoutFile {
-  const workspaces: LayoutFile['workspaces'] = {};
+  const workspaces: LayoutFile['workspaces'] = Object.create(null);
 
   for (const [workspaceName, workspace] of Object.entries(layout.workspaces)) {
-    const targetName = mapping[workspaceName] ?? workspaceName;
+    const targetName = Object.hasOwn(mapping, workspaceName)
+      ? mapping[workspaceName]
+      : workspaceName;
     workspaces[targetName] ??= { windows: [] };
     workspaces[targetName].windows.push(...workspace.windows);
   }

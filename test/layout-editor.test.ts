@@ -1,3 +1,7 @@
+import {
+  formatPercent,
+  parsePercentFields,
+} from '../src/shared/editor-percentages.js';
 import { describe, expect, it } from 'vitest';
 import type { LayoutFile } from '../src/shared/layout.js';
 import {
@@ -249,4 +253,33 @@ describe('editor layout updates', () => {
       'Window 99 does not exist in this layout.',
     );
   });
+});
+
+describe('typed editor percentages', () => {
+  const original = { x: 0, y: 0, width: 0.5, height: 1 };
+  const fields = { x: '0', y: '0', width: '49.5%', height: '100' };
+
+  it('does not snap typed values to approximate presets', () => {
+    expect(parsePercentFields(fields, original)).toEqual({
+      ...original,
+      width: 0.495,
+    });
+    expect(
+      parsePercentFields({ ...fields, width: '49,5' }, original)?.width,
+    ).toBe(0.495);
+  });
+
+  it('preserves untouched fields without a pixel round trip', () => {
+    const position = { ...original, x: 0.123456789123456 };
+    expect(
+      parsePercentFields({ ...fields, x: formatPercent(position.x) }, position),
+    ).toEqual({ ...position, width: 0.495 });
+  });
+
+  it.each(['', '50junk', '4%9', '0', '-1', '100.1', 'Infinity'])(
+    'rejects invalid width %j',
+    (width) => {
+      expect(parsePercentFields({ ...fields, width }, original)).toBeNull();
+    },
+  );
 });

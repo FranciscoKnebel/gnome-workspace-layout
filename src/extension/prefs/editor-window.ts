@@ -1,7 +1,12 @@
+import {
+  formatPercent,
+  parsePercentFields,
+} from '../../shared/editor-percentages.js';
+import type { RelativeRect } from '../../shared/layout.js';
 import Adw from 'gi://Adw';
 import cairo from 'cairo';
 import Gtk from 'gi://Gtk';
-import { absoluteToRelative } from '../shared/geometry.js';
+import { absoluteToRelative } from '../../shared/geometry.js';
 import {
   editorPosition,
   editorRect,
@@ -14,10 +19,10 @@ import {
   withEditorPosition,
   type EditorHandle,
   type EditorRect,
-} from '../shared/layout-editor.js';
-import { POSITION_PRESETS, type LayoutFile } from '../shared/layout.js';
-import type { OperationResult } from '../shared/result.js';
-import type { MonitorStatus, RuntimeStatus } from '../shared/status.js';
+} from '../../shared/layout-editor.js';
+import { POSITION_PRESETS, type LayoutFile } from '../../shared/layout.js';
+import type { OperationResult } from '../../shared/result.js';
+import type { MonitorStatus, RuntimeStatus } from '../../shared/status.js';
 import type { ExtensionClient } from './client.js';
 import { showResult, singleLine } from './ui.js';
 
@@ -71,6 +76,7 @@ export class EditorWindow {
   private windowRows: any[] = [];
   private drag: DragState | null = null;
   private metrics: CanvasMetrics = { scale: 1, offsetX: 0, offsetY: 0 };
+  private original: RelativeRect | null = null;
   private updating = false;
 
   constructor(options: EditorWindowOptions) {
@@ -159,9 +165,7 @@ export class EditorWindow {
     );
     monitorRow.add_suffix(this.monitorDropdown);
     const presetRow = new Adw.ActionRow({ title: 'Position' });
-    const presetModel = new Gtk.StringList({
-      strings: ['Custom', ...POSITION_PRESETS],
-    });
+    const presetModel = Gtk.StringList.new(['Custom', ...POSITION_PRESETS]);
     this.presetDropdown = new Gtk.DropDown({
       model: presetModel,
       valign: Gtk.Align.CENTER,
@@ -173,14 +177,10 @@ export class EditorWindow {
     this.yEntry = this.buildPercentEntry();
     this.widthEntry = this.buildPercentEntry();
     this.heightEntry = this.buildPercentEntry();
-    const xRow = this.buildPercentRow('X', this.xEntry, 'x');
-    const yRow = this.buildPercentRow('Y', this.yEntry, 'y');
-    const widthRow = this.buildPercentRow('Width', this.widthEntry, 'width');
-    const heightRow = this.buildPercentRow(
-      'Height',
-      this.heightEntry,
-      'height',
-    );
+    const xRow = this.buildPercentRow('X', this.xEntry);
+    const yRow = this.buildPercentRow('Y', this.yEntry);
+    const widthRow = this.buildPercentRow('Width', this.widthEntry);
+    const heightRow = this.buildPercentRow('Height', this.heightEntry);
 
     this.statusRow = new Adw.ActionRow({ title: 'Message', subtitle: '' });
     this.statusRow.visible = false;
@@ -236,9 +236,9 @@ export class EditorWindow {
   }
 
   private buildMonitorDropdown(onChanged: (index: number) => void): any {
-    const model = new Gtk.StringList({
-      strings: this.monitors.map((monitor) => `Monitor ${monitor.index}`),
-    });
+    const model = Gtk.StringList.new(
+      this.monitors.map((monitor) => `Monitor ${monitor.index}`),
+    );
     const dropdown = new Gtk.DropDown({
       model,
       valign: Gtk.Align.CENTER,
@@ -267,14 +267,14 @@ export class EditorWindow {
     return entry;
   }
 
-  private buildPercentRow(title: string, entry: any, field: string): any {
+  private buildPercentRow(title: string, entry: any): any {
     const row = new Adw.ActionRow({ title: `${title} (%)` });
     row.add_suffix(entry);
 
     const focus = new Gtk.EventControllerFocus();
     focus.connect('leave', () => {
       if (!this.updating) {
-        this.commitPercentField(field, entry.get_text());
+        this.commitPercentEntries();
       }
     });
     entry.add_controller(focus);
@@ -526,60 +526,35 @@ export class EditorWindow {
     }
   }
 
-  private commitPercentEntries(): void {
-    const entries = [
-      ['x', this.xEntry],
-      ['y', this.yEntry],
-      ['width', this.widthEntry],
-      ['height', this.heightEntry],
-    ] as const;
-    const pending = entries.map(
-      ([field, entry]) => [field, entry.get_text()] as const,
+  private commitPercentEntries(): boolean {
+    if (this.updating || this.selectedIndex === null || !this.original)
+      return true;
+    const position = parsePercentFields(
+      {
+        x: this.xEntry.get_text(),
+        y: this.yEntry.get_text(),
+        width: this.widthEntry.get_text(),
+        height: this.heightEntry.get_text(),
+      },
+      this.original,
     );
-
-    let changed = false;
-    for (const [field, text] of pending) {
-      changed = this.commitPercentField(field, text) || changed;
-    }
-
-    if (changed) {
-      this.refreshWindowRows();
-    }
-  }
-
-  private commitPercentField(field: string, text: string): boolean {
-    if (this.updating || this.selectedIndex === null) {
+    if (!position) {
+      this.showStatus('Enter valid percentages for all fields.');
       return false;
     }
-
-    const value = Number.parseFloat(text.replace('%', '').trim());
-    if (!Number.isFinite(value)) {
-      this.showStatus(`Enter a number for ${field}.`);
-      return false;
-    }
-
-    const size = this.monitorSize();
-    const target = editorTargets(this.layout)[this.selectedIndex];
-    if (target === undefined) {
-      return false;
-    }
-
-    const relative = absoluteToRelative(
-      editorRect(target.position, size),
-      this.monitorRect(),
-    );
-    const next = { ...relative, [field]: value / 100 };
-    let rect = editorRect(next, size);
-    rect = moveEditorRect(rect, 0, 0, size);
-    rect = resizeEditorRect(rect, 'se', 0, 0, size);
-    this.layout = withEditorPosition(
-      this.layout,
-      this.selectedIndex,
-      editorPosition(rect, size),
-    );
     this.hideStatus();
+    const original = this.original;
+    if (
+      position.x === original.x &&
+      position.y === original.y &&
+      position.width === original.width &&
+      position.height === original.height
+    )
+      return true;
+    this.layout = withEditorPosition(this.layout, this.selectedIndex, position);
     this.refreshCanvas();
     this.refreshSelectedControls();
+    this.refreshWindowRows();
     return true;
   }
 
@@ -648,6 +623,7 @@ export class EditorWindow {
         : editorTargets(this.layout)[this.selectedIndex];
 
     if (target === undefined) {
+      this.original = null;
       this.selectionRow.set_subtitle('No window selected');
       this.workspaceRow.set_subtitle('None');
       this.monitorDropdown.set_sensitive(false);
@@ -679,10 +655,14 @@ export class EditorWindow {
     }
 
     const size = this.monitorSize();
-    const relative = absoluteToRelative(
-      editorRect(target.position, size),
-      this.monitorRect(),
-    );
+    const relative =
+      typeof target.position === 'string'
+        ? absoluteToRelative(
+            editorRect(target.position, size),
+            this.monitorRect(),
+          )
+        : target.position;
+    this.original = relative;
     this.xEntry.set_text(formatPercent(relative.x));
     this.yEntry.set_text(formatPercent(relative.y));
     this.widthEntry.set_text(formatPercent(relative.width));
@@ -695,8 +675,20 @@ export class EditorWindow {
       (monitor) => monitor.index === monitorIndex,
     );
 
-    if (position >= 0) {
-      dropdown.set_selected(position);
+    // Gtk.DropDown keeps the previous item when asked to clear its selection.
+    // A placeholder lets users reassign a window even with just one monitor.
+    const model = dropdown.get_model();
+    const placeholder = this.monitors.length;
+    if (position < 0) {
+      if (model.get_n_items() === placeholder) {
+        model.append('Choose a monitor');
+      }
+      dropdown.set_selected(placeholder);
+      return;
+    }
+    dropdown.set_selected(position);
+    if (model.get_n_items() > placeholder) {
+      model.remove(placeholder);
     }
   }
 
@@ -718,6 +710,7 @@ export class EditorWindow {
   }
 
   private save(): void {
+    if (!this.commitPercentEntries()) return;
     const response = this.options.client.call<OperationResult>(
       'SaveSetup',
       'sb',
@@ -737,8 +730,4 @@ export class EditorWindow {
 
 function copyLayout(layout: LayoutFile): LayoutFile {
   return JSON.parse(JSON.stringify(layout)) as LayoutFile;
-}
-
-function formatPercent(value: number): string {
-  return `${Math.round(value * 1000) / 10}`;
 }
