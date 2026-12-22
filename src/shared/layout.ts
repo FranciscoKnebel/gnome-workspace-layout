@@ -119,6 +119,11 @@ export type LayoutFile = {
   $schema?: string;
   name: string;
   sticky?: LayoutWindow[];
+  /**
+   * A unique configured GNOME workspace name wins. Only when no configured
+   * name matches does a legacy `Workspace N` key select the one-based index.
+   * Duplicate exact matches are ambiguous and cannot be applied.
+   */
   workspaces: Record<string, WorkspaceLayout>;
 };
 

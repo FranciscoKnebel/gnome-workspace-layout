@@ -68,9 +68,7 @@ export class EditorForm {
     monitorRow.add_suffix(this.monitorDropdown);
 
     const presetRow = new Adw.ActionRow({ title: 'Position' });
-    const presetModel = new Gtk.StringList({
-      strings: ['Custom', ...POSITION_PRESETS],
-    });
+    const presetModel = Gtk.StringList.new(['Custom', ...POSITION_PRESETS]);
     this.presetDropdown = new Gtk.DropDown({
       model: presetModel,
       valign: Gtk.Align.CENTER,
