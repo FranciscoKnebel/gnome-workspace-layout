@@ -3,7 +3,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertLayoutName } from '../shared/layout.js';
 import { cliPaths, EXTENSION_UUID, installBuild } from './install.js';
-import type { OperationResult } from '../shared/result.js';
+import { plainTextLine } from '../shared/display.js';
+import { printResult } from './output.js';
 import { configureSetup } from './configure-setup.js';
 import { callExtension, quoteDbusString } from './extension-client.js';
 import { parseSetupOptions } from './setup.js';
@@ -47,7 +48,9 @@ try {
       throw new Error(`Unknown command: ${command}`);
   }
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(
+    plainTextLine(error instanceof Error ? error.message : String(error)),
+  );
   process.exitCode = 1;
 }
 
@@ -80,8 +83,9 @@ function installLocal(): void {
   const paths = cliPaths(process.env);
   installBuild(projectRoot, paths);
   restoreSelinuxContext(paths.extensionDir);
-  console.log(`Installed extension to ${paths.extensionDir}`);
-  console.log(`Installed CLI to ${paths.cliPath}`);
+
+  console.log(plainTextLine(`Installed extension to ${paths.extensionDir}`));
+  console.log(plainTextLine(`Installed CLI to ${paths.cliPath}`));
   console.log('Restart GNOME Shell or log out/in, then enable the extension.');
 }
 
@@ -96,26 +100,14 @@ function restoreSelinuxContext(path: string): void {
 
   if (result.status !== 0) {
     console.warn(
-      `Could not restore SELinux context for ${path}: ${result.stderr.trim()}`,
+      plainTextLine(
+        `Could not restore SELinux context for ${path}: ${result.stderr.trim()}`,
+      ),
     );
     return;
   }
 
-  console.log(`Restored SELinux context for ${path}`);
-}
-
-function printResult(result: OperationResult): void {
-  for (const message of result.messages) {
-    console.log(message);
-  }
-
-  for (const error of result.errors) {
-    console.error(error);
-  }
-
-  if (!result.ok) {
-    process.exitCode = 1;
-  }
+  console.log(plainTextLine(`Restored SELinux context for ${path}`));
 }
 
 function requireName(name: string | undefined): asserts name is string {
@@ -135,7 +127,7 @@ Usage:
   workspace-layout setup <name> [--include-minimized] [--force] [--configure]
   workspace-layout apply <name>
   workspace-layout doctor
-  workspace-layout install
+  workspace-layout install  (from a built source checkout)
 
 Use setup --configure to choose which windows to save in an interactive wizard.
 Layouts are stored in ~/.config/workspace-layout/layouts/<name>.json.

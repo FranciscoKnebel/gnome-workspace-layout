@@ -1,5 +1,20 @@
 import { describeDbusFailure } from '../shared/dbus.js';
 
+export function parseGdbusSingleString(output: string): string {
+  const trimmed = output.trim();
+  const quote = trimmed[1];
+  if (
+    trimmed.length < 5 ||
+    trimmed[0] !== '(' ||
+    (quote !== "'" && quote !== '"') ||
+    !trimmed.endsWith(`${quote},)`)
+  ) {
+    throw new Error('Unexpected gdbus output. Expected a single string tuple.');
+  }
+
+  return unescapeGVariantString(trimmed.slice(2, -3), quote);
+}
+
 export function describeCliDbusFailure(method: string, stderr: string): string {
   if (
     (method === 'PreviewSetup' || method === 'SaveSetup') &&
@@ -15,37 +30,25 @@ export function describeCliDbusFailure(method: string, stderr: string): string {
   return describeDbusFailure(stderr);
 }
 
-export function parseGdbusSingleString(output: string): string {
-  const trimmed = output.trim();
-  const match =
-    /^\((?:'((?:\\[\s\S]|[^'\\])*)'|"((?:\\[\s\S]|[^"\\])*)"),\)$/.exec(
-      trimmed,
-    );
-  const value = match?.[1] ?? match?.[2];
-  if (value === undefined) {
-    throw new Error(`Unexpected gdbus output: ${trimmed}`);
-  }
-
-  return unescapeGVariantString(value);
-}
-
-function unescapeGVariantString(value: string): string {
+// Scan once so large previews do not exhaust the regular expression stack.
+function unescapeGVariantString(value: string, quote: string): string {
   let result = '';
+  let start = 0;
 
   for (let index = 0; index < value.length; index += 1) {
     const char = value[index];
-    if (char !== '\\') {
-      result += char;
-      continue;
+    if (char === quote) {
+      throw new Error('Unexpected gdbus output. Unescaped quote in string.');
     }
+    if (char !== '\\') continue;
 
-    const next = value[index + 1];
-    if (next === undefined) {
-      result += char;
-      continue;
-    }
-
+    result += value.slice(start, index);
     index += 1;
+    const next = value[index];
+    if (next === undefined) {
+      throw new Error('Unexpected gdbus output. Unfinished escape sequence.');
+    }
+
     switch (next) {
       case 'a':
         result += '\x07';
@@ -92,7 +95,8 @@ function unescapeGVariantString(value: string): string {
         result += next;
         break;
     }
+    start = index + 1;
   }
 
-  return result;
+  return result + value.slice(start);
 }

@@ -1,14 +1,22 @@
 import { createInterface } from 'node:readline/promises';
 import type { Readable, Writable } from 'node:stream';
-import { windowDisplayName } from '../shared/display.js';
+import {
+  plainTextLine,
+  windowDisplayName,
+  workspaceDisplayName,
+} from '../shared/display.js';
 import { selectCapturedWindows } from '../shared/layout-transform.js';
-import type { CapturePreview } from '../shared/dbus-responses.js';
+import { isCapturePreview } from '../shared/dbus-responses.js';
 import {
   layoutWindowsInApplyOrder,
   type LayoutFile,
 } from '../shared/layout.js';
 import { result, type OperationResult } from '../shared/result.js';
-import { callExtension, quoteDbusString } from './extension-client.js';
+import {
+  callExtension,
+  MAX_GDBUS_ARGUMENT_BYTES,
+  quoteDbusString,
+} from './extension-client.js';
 import type { SetupOptions } from './setup.js';
 
 type Terminal = {
@@ -30,7 +38,7 @@ export async function configureSetup(
     );
   }
 
-  const preview = callExtension<CapturePreview>('PreviewSetup', [
+  const preview = callExtension('PreviewSetup', [
     quoteDbusString(options.name),
     String(options.includeMinimized),
     String(options.force),
@@ -38,8 +46,11 @@ export async function configureSetup(
   if (!preview.ok) {
     return preview;
   }
-  if (preview.layout === undefined) {
-    return result(['The extension returned no capture preview.'], []);
+  if (
+    !isCapturePreview(preview, options.name) ||
+    preview.layout === undefined
+  ) {
+    return result(['The extension returned an invalid capture preview.'], []);
   }
 
   const terminal = createInterface({ input, output, terminal: true });
@@ -93,7 +104,7 @@ export async function configureSetup(
 
   try {
     output.write(
-      `Configure layout "${terminalText(options.name)}". Live windows will not be changed.\n`,
+      `Configure layout "${plainTextLine(options.name)}". Live windows will not be changed.\n`,
     );
     while (true) {
       printWindows(preview.layout, output);
@@ -113,7 +124,16 @@ export async function configureSetup(
         );
       } catch (error) {
         output.write(
-          `${error instanceof Error ? error.message : String(error)}\n`,
+          `${plainTextLine(error instanceof Error ? error.message : String(error))}\n`,
+        );
+        continue;
+      }
+
+      const argument = quoteDbusString(JSON.stringify(selected));
+      const bytes = Buffer.byteLength(argument, 'utf8');
+      if (bytes > MAX_GDBUS_ARGUMENT_BYTES) {
+        output.write(
+          `Selection needs ${bytes} bytes. The CLI limit is ${MAX_GDBUS_ARGUMENT_BYTES} bytes. Select fewer windows or use Capture in Preferences.\n`,
         );
         continue;
       }
@@ -130,10 +150,7 @@ export async function configureSetup(
         return cancelled();
       }
 
-      return callExtension('SaveSetup', [
-        quoteDbusString(JSON.stringify(selected)),
-        String(options.force),
-      ]);
+      return callExtension('SaveSetup', [argument, String(options.force)]);
     }
   } finally {
     terminal.close();
@@ -155,21 +172,22 @@ function selectionIndices(answer: string, count: number): number[] {
 function printWindows(layout: LayoutFile, output: Writable): void {
   layoutWindowsInApplyOrder(layout).forEach((target, index) => {
     const window = target.window;
-    const displayName = windowDisplayName(window);
-    const application = window.appId ?? window.command ?? displayName;
-    const title = window.title ?? window.label ?? '(untitled)';
+    const application = windowDisplayName({
+      appId: window.appId,
+      command: window.command,
+    });
+    const title =
+      plainTextLine(window.title ?? '') ||
+      plainTextLine(window.label ?? '') ||
+      '(untitled)';
     const workspace =
       target.kind === 'sticky'
         ? 'all workspaces (sticky)'
-        : target.workspaceName;
+        : workspaceDisplayName(target.workspaceName);
     output.write(
-      `  ${index + 1}. ${terminalText(application)} | ${terminalText(title)} | ${terminalText(workspace)} | monitor ${window.monitor} | ${window.minimized ? 'minimized' : 'visible'}\n`,
+      `  ${index + 1}. ${application} | ${title} | ${plainTextLine(workspace)} | monitor ${window.monitor} | ${window.minimized ? 'minimized' : 'visible'}\n`,
     );
   });
-}
-
-function terminalText(value: string): string {
-  return value.replace(/[\p{Cc}\p{Cf}]/gu, ' ');
 }
 
 function cancelled(): OperationResult {

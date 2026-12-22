@@ -9,6 +9,10 @@ workspace-layout setup trabalho --configure --include-minimized --force
 
 ## Wizard
 
+Before requesting the preview, the CLI checks that the layout name fits in
+64 Unicode code points and 250 UTF-8 bytes. The five bytes of `.json` bring
+the maximum file name length to 255 bytes.
+
 1. Capture a preview of eligible windows. Minimized windows are excluded unless
    `--include-minimized` is present. Existing names require `--force`.
 2. Show numbered windows with application, title, workspace, monitor, and
@@ -26,13 +30,20 @@ layout. Invalid or empty selections show an error and prompt again; they cannot
 be saved. A capture error aborts the wizard without saving, even if some windows
 could be captured. Forced replacement never saves an incomplete capture.
 
+The CLI accepts responses up to 16 MiB. Use Capture in Preferences for
+larger previews. Before confirmation the CLI measures the UTF-8 byte length of the quoted
+`gdbus` argument, including JSON and GVariant escaping. If it exceeds 131,071
+bytes the wizard asks for a smaller selection. Capture in Preferences sends
+the JSON directly over D-Bus and avoids the CLI argument limit. The selected
+layout and the final file must each fit within 1 MiB of UTF-8 JSON.
+
 Both stdin and stdout must be interactive terminals. For automation, omit
 `--configure` to retain the original non-interactive setup behavior.
 
 The wizard never closes, moves, minimizes, or otherwise changes any live window.
 It saves a snapshot: windows opened, closed, or moved while the wizard is running
 do not change that preview. Applying the saved layout is a separate operation.
-The layout JSON format and schema are unchanged.
+Wizard selections use the same JSON format and validation as regular captures.
 
 ## CLI And D-Bus Protocol
 

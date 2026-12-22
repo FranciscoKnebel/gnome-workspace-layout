@@ -8,7 +8,8 @@ import type { RuntimeStatus } from './status.js';
 import { validateStatus } from './status.js';
 
 export type CapturePreview = OperationResult & {
-  kind: 'PreviewSetup';
+  // The original CLI wizard predates tagged D-Bus replies.
+  kind?: 'PreviewSetup';
   layout?: LayoutFile;
 };
 
@@ -61,13 +62,16 @@ export function overviewResult(
   };
 }
 
-export function isCapturePreview(value: unknown): value is CapturePreview {
+export function isCapturePreview(
+  value: unknown,
+  name?: string,
+): value is CapturePreview {
   return (
     isOperationResult(value) &&
-    value.kind === 'PreviewSetup' &&
-    (value.layout === undefined ||
-      (isRecord(value.layout) &&
-        validateLayout(value.layout).errors.length === 0))
+    (value.kind === 'PreviewSetup' || value.kind === undefined) &&
+    (value.layout === undefined
+      ? !value.ok
+      : validateLayout(value.layout, name).errors.length === 0)
   );
 }
 
