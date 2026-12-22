@@ -1,5 +1,5 @@
 import cairo from 'cairo';
-import type { EditorRect } from '../shared/layout-editor.js';
+import type { EditorRect } from '../../shared/layout-editor.js';
 import { singleLine } from './ui.js';
 
 export type CanvasEntry = {

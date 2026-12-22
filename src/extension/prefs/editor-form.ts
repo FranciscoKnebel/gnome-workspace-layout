@@ -1,19 +1,22 @@
+import {
+  formatPercent,
+  parsePercentFields,
+} from '../../shared/editor-percentages.js';
+import type { RelativeRect } from '../../shared/layout.js';
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import { absoluteToRelative } from '../shared/geometry.js';
+import { absoluteToRelative } from '../../shared/geometry.js';
 import {
-  clampEditorRect,
-  editorPosition,
   editorRect,
   type EditorMonitor,
   type EditorTarget,
-} from '../shared/layout-editor.js';
+} from '../../shared/layout-editor.js';
 import {
   POSITION_PRESETS,
   type PositionPreset,
   type WindowPosition,
-} from '../shared/layout.js';
-import type { MonitorStatus } from '../shared/status.js';
+} from '../../shared/layout.js';
+import type { MonitorStatus } from '../../shared/status.js';
 import {
   buildMonitorDropdown,
   setMonitorSelection,
@@ -36,8 +39,7 @@ export class EditorForm {
   private readonly presetDropdown: any;
   private readonly entries: Record<string, any>;
   private readonly statusRow: any;
-  private currentSize: EditorMonitor | null = null;
-  private hasTarget = false;
+  private original: RelativeRect | null = null;
   private updating = false;
 
   constructor(options: EditorFormOptions) {
@@ -65,9 +67,7 @@ export class EditorForm {
     monitorRow.add_suffix(this.monitorDropdown);
 
     const presetRow = new Adw.ActionRow({ title: 'Position' });
-    const presetModel = new Gtk.StringList({
-      strings: ['Custom', ...POSITION_PRESETS],
-    });
+    const presetModel = Gtk.StringList.new(['Custom', ...POSITION_PRESETS]);
     this.presetDropdown = new Gtk.DropDown({
       model: presetModel,
       valign: Gtk.Align.CENTER,
@@ -115,13 +115,10 @@ export class EditorForm {
     monitorSize: EditorMonitor,
     monitorRect: { x: number; y: number; width: number; height: number },
   ): void {
-    this.hasTarget = true;
-    this.currentSize = monitorSize;
     this.updating = true;
 
     if (target === undefined) {
-      this.hasTarget = false;
-      this.currentSize = null;
+      this.original = null;
       this.selectionRow.set_subtitle('No window selected');
       this.workspaceRow.set_subtitle('None');
       this.setControlsEnabled(false);
@@ -146,10 +143,14 @@ export class EditorForm {
       this.presetDropdown.set_selected(0);
     }
 
-    const relative = absoluteToRelative(
-      editorRect(target.position, monitorSize),
-      monitorRect,
-    );
+    const relative =
+      typeof target.position === 'string'
+        ? absoluteToRelative(
+            editorRect(target.position, monitorSize),
+            monitorRect,
+          )
+        : target.position;
+    this.original = relative;
     this.entries.x.set_text(formatPercent(relative.x));
     this.entries.y.set_text(formatPercent(relative.y));
     this.entries.width.set_text(formatPercent(relative.width));
@@ -198,42 +199,30 @@ export class EditorForm {
     }
   }
 
-  private commitFields(): void {
-    if (this.updating || !this.hasTarget || this.currentSize === null) {
-      return;
-    }
-
-    const x = parsePercent(this.entries.x.get_text());
-    const y = parsePercent(this.entries.y.get_text());
-    const width = parsePercent(this.entries.width.get_text());
-    const height = parsePercent(this.entries.height.get_text());
-
-    if ([x, y, width, height].some((value) => value === null)) {
-      this.showStatus('Enter a number for each percentage.');
-      return;
-    }
-
-    const rect = clampEditorRect(
-      editorRect(
-        {
-          x: x ?? 0,
-          y: y ?? 0,
-          width: width ?? 0,
-          height: height ?? 0,
-        },
-        this.currentSize,
-      ),
-      this.currentSize,
+  commitFields(): boolean {
+    const original = this.original;
+    if (this.updating || !original) return true;
+    const position = parsePercentFields(
+      {
+        x: this.entries.x.get_text(),
+        y: this.entries.y.get_text(),
+        width: this.entries.width.get_text(),
+        height: this.entries.height.get_text(),
+      },
+      original,
     );
-    this.options.onPositionChange(editorPosition(rect, this.currentSize));
+    if (!position) {
+      this.showStatus('Enter valid percentages for all fields.');
+      return false;
+    }
+    this.hideStatus();
+    if (
+      position.x !== original.x ||
+      position.y !== original.y ||
+      position.width !== original.width ||
+      position.height !== original.height
+    )
+      this.options.onPositionChange(position);
+    return true;
   }
-}
-
-function parsePercent(text: string): number | null {
-  const value = Number.parseFloat(text.replace('%', '').trim());
-  return Number.isFinite(value) ? value / 100 : null;
-}
-
-function formatPercent(value: number): string {
-  return `${Math.round(value * 1000) / 10}`;
 }

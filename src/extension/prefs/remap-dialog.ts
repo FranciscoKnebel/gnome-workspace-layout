@@ -1,8 +1,8 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import { remapLayoutWorkspaces } from '../shared/layout-transform.js';
-import type { LayoutSummary } from '../shared/layout-summary.js';
-import type { RuntimeStatus } from '../shared/status.js';
+import { remapLayoutWorkspaces } from '../../shared/layout-transform.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
+import type { RuntimeStatus } from '../../shared/status.js';
 import type { ExtensionClient } from './client.js';
 import { showResult, singleLine } from './ui.js';
 
@@ -76,9 +76,10 @@ export class RemapDialog {
         title: singleLine(source),
         subtitle: 'Missing workspace referenced by this layout',
       });
-      const model = new Gtk.StringList({
-        strings: ['Select a workspace', ...this.workspaceNames],
-      });
+      const model = Gtk.StringList.new([
+        'Select a workspace',
+        ...this.workspaceNames,
+      ]);
       const dropDown = new Gtk.DropDown({
         model,
         valign: Gtk.Align.CENTER,
@@ -112,7 +113,7 @@ export class RemapDialog {
       return;
     }
 
-    const mapping: Record<string, string> = {};
+    const mapping: Record<string, string> = Object.create(null);
 
     for (const entry of this.mappings) {
       const selected = entry.dropDown.get_selected();

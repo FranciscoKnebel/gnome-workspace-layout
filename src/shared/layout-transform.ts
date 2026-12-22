@@ -23,7 +23,7 @@ export function selectCapturedWindows(
     throw new Error('Selection contains an invalid window number.');
   }
 
-  const workspaces: LayoutFile['workspaces'] = {};
+  const workspaces: LayoutFile['workspaces'] = Object.create(null);
   const sticky: NonNullable<LayoutFile['sticky']> = [];
 
   targets.forEach((target, index) => {
@@ -51,10 +51,12 @@ export function remapLayoutWorkspaces(
   layout: LayoutFile,
   mapping: Readonly<Record<string, string>>,
 ): LayoutFile {
-  const workspaces: LayoutFile['workspaces'] = {};
+  const workspaces: LayoutFile['workspaces'] = Object.create(null);
 
   for (const [workspaceName, workspace] of Object.entries(layout.workspaces)) {
-    const targetName = mapping[workspaceName] ?? workspaceName;
+    const targetName = Object.hasOwn(mapping, workspaceName)
+      ? mapping[workspaceName]
+      : workspaceName;
     workspaces[targetName] ??= { windows: [] };
     workspaces[targetName].windows.push(...workspace.windows);
   }

@@ -5,6 +5,7 @@ import type {
   LayoutFile,
   LayoutWindow,
   WindowMatch,
+  WorkspaceLayout,
 } from '../shared/layout.js';
 import {
   assertLayout,
@@ -14,6 +15,7 @@ import {
 } from '../shared/layout.js';
 import type { OperationResult } from '../shared/result.js';
 import { result } from '../shared/result.js';
+import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
 import { layoutExists, writeLayout } from './layout-store.js';
 import { schemaUri } from './paths.js';
 import {
@@ -21,6 +23,7 @@ import {
   getMonitorRect,
   getWindows,
   getWorkspaceName,
+  getWorkspaceNames,
   isStickyWindow,
 } from './shell.js';
 
@@ -61,6 +64,18 @@ export function previewCapture(
       return capturePreviewResult(undefined, [existingLayoutError(name)], []);
     }
 
+    const duplicateNames = duplicateWorkspaceNames(getWorkspaceNames());
+    if (duplicateNames.length > 0) {
+      return capturePreviewResult(
+        undefined,
+        [
+          `Duplicate workspace names: ${duplicateNames.join(', ')}. Rename the workspaces so each name is unique before capturing.`,
+        ],
+        [],
+      );
+    }
+
+    const workspaces = new Map<string, WorkspaceLayout>();
     const layout: LayoutFile = {
       $schema: schemaUri(),
       name,
@@ -84,9 +99,12 @@ export function previewCapture(
       }
 
       const workspaceName = getWorkspaceName(window.get_workspace());
-      layout.workspaces[workspaceName] ??= { windows: [] };
-      layout.workspaces[workspaceName].windows.push(entry);
+      const workspace = workspaces.get(workspaceName) ?? { windows: [] };
+      workspace.windows.push(entry);
+      workspaces.set(workspaceName, workspace);
     }
+
+    layout.workspaces = Object.fromEntries(workspaces);
 
     if (replacing && errors.length > 0) {
       return capturePreviewResult(undefined, errors, messages);
