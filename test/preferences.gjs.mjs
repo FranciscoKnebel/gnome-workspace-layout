@@ -22,6 +22,15 @@ import {
   writeLayout,
 } from '../src/extension/layout-store.js';
 
+function moveFile(from, to) {
+  return Gio.File.new_for_path(from).move(
+    Gio.File.new_for_path(to),
+    Gio.FileCopyFlags.OVERWRITE | Gio.FileCopyFlags.NO_FALLBACK_FOR_MOVE,
+    null,
+    null,
+  );
+}
+
 function check(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -40,6 +49,12 @@ check(
       '/.local/share/workspace-layout/schema/workspace-layout.schema.json',
   'Relative XDG_DATA_HOME must produce an absolute schema URI',
 );
+// This process uses a disposable home. Exercise the older GIO path even on
+// hosts that expose the newer GLib file operations.
+if (GLib.getenv('WORKSPACE_LAYOUT_TEST_LEGACY_GIO') === '1') {
+  GLib.open = undefined;
+  GLib.mkdir = undefined;
+}
 await checkDesktopEntries(isolated);
 Adw.init();
 
@@ -146,6 +161,7 @@ check(
   'Save lost a pending field',
 );
 const app = new WorkspaceLayoutApp(parentWindow);
+check(!app.requests.pending, 'The app started a request before attach');
 app.status = { monitors: [monitor, { ...monitor, index: 3 }] };
 app.client.getStatus = async () => ({
   ok: true,
@@ -220,7 +236,11 @@ async function checkLayoutPages() {
     button.emit('clicked');
     await loading;
   }
-  await browser.refresh();
+  // Attach only after installing the mock client. Wait for the initial page
+  // before driving the capture and pagination controls.
+  browser.attach();
+  check(loading, 'Attaching the app did not start the initial refresh');
+  await loading;
   const capture = browser.capturePage;
   capture.nameRow.set_text(layout.name);
   check(
@@ -469,10 +489,7 @@ Gio.Subprocess.new(
   ['/usr/bin/touch', '-m', '-r', sourcePath, copyPath],
   Gio.SubprocessFlags.NONE,
 ).wait_check(null);
-check(
-  GLib.rename(copyPath, sourcePath) === 0,
-  'Could not replace the test layout',
-);
+check(moveFile(copyPath, sourcePath), 'Could not replace the test layout');
 const afterCopy = await readLayoutFile(Gio.File.new_for_path(sourcePath));
 check(
   beforeCopy.id !== afterCopy.id && beforeCopy.revision !== afterCopy.revision,
@@ -589,10 +606,7 @@ for (const replacement of ['fifo', 'symlink']) {
   const switched = {
     query_info_async: (...args) => entry.query_info_async(...args),
     get_path() {
-      check(
-        GLib.rename(path, saved) === 0,
-        'Could not stage a file substitution',
-      );
+      check(moveFile(path, saved), 'Could not stage a file substitution');
       if (replacement === 'fifo') {
         Gio.Subprocess.new(
           ['/usr/bin/mkfifo', '--', path],
@@ -615,7 +629,7 @@ for (const replacement of ['fifo', 'symlink']) {
     `Opened a ${replacement} substituted after the metadata check`,
   );
   GLib.unlink(path);
-  check(GLib.rename(saved, path) === 0, 'Could not restore the test layout');
+  check(moveFile(saved, path), 'Could not restore the test layout');
 }
 
 const stopRead = new Gio.Cancellable();

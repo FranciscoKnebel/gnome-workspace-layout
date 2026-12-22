@@ -48,7 +48,7 @@ describe('parseSetupOptions', () => {
   });
 });
 
-it.each([
+it.each<[string[], boolean, boolean]>([
   [['trabalho'], false, false],
   [['--force', 'trabalho'], true, false],
   [['trabalho', '--force'], true, false],
@@ -56,7 +56,7 @@ it.each([
 ])(
   'parses force/minimized combinations %j',
   (args, force, includeMinimized) => {
-    expect(parseSetupOptions(args as string[])).toMatchObject({
+    expect(parseSetupOptions(args)).toMatchObject({
       name: 'trabalho',
       force,
       includeMinimized,

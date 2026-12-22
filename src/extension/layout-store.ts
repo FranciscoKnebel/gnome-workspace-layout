@@ -8,6 +8,7 @@ import {
   parseLayoutDocument,
   type LayoutFile,
 } from '../shared/layout.js';
+import { assertFileCurrent } from './file-input.js';
 import { changeLayoutFile } from './file-change.js';
 import { layoutAccess, readLayoutFile } from './layout-file.js';
 import { ensureDirectory, layoutPath, layoutsDir } from './paths.js';
@@ -22,10 +23,13 @@ export async function readLayout(
 ): Promise<LayoutSnapshot> {
   return layoutAccess.read(async () => {
     const file = Gio.File.new_for_path(layoutPath(name));
-    const { contents, revision } = await readLayoutFile(file, cancellable);
-    const layout = parseLayoutDocument(contents);
+    const snapshot = await readLayoutFile(file, cancellable);
+    const layout = parseLayoutDocument(snapshot.contents);
     assertLayout(layout, name);
-    return { layout, revision };
+    // An external writer can replace the path after Gio takes its last
+    // asynchronous sample but before we finish validating the commands.
+    assertFileCurrent(file, snapshot);
+    return { layout, revision: snapshot.revision };
   });
 }
 

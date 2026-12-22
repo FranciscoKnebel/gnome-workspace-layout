@@ -34,7 +34,7 @@ export async function regularFileId(
   return (await layoutFileInfo(file, cancellable)).id;
 }
 
-type OpenFile = { fd: number; pinned: any; info: FileInfo };
+type OpenFile = { input: any; pinned: any; info: FileInfo };
 
 // Only follow the kernel's reference to our own open descriptor.
 function pinnedFileInfo(pinned: any, cancellable: any) {
@@ -47,12 +47,17 @@ async function withOpenFile<T>(
   cancellable: any,
   operation: (opened: OpenFile) => Promise<T>,
 ): Promise<T> {
-  return withReadDescriptor(file, 'layout', async (fd, pinned) => {
-    const info = await pinnedFileInfo(pinned, cancellable);
-    if (info.id !== expectedId)
-      throw new Error('Layout changed on disk before the read. Try again.');
-    return operation({ fd, pinned, info });
-  });
+  return withReadDescriptor(
+    file,
+    'layout',
+    cancellable,
+    async (input, pinned) => {
+      const info = await pinnedFileInfo(pinned, cancellable);
+      if (info.id !== expectedId)
+        throw new Error('Layout changed on disk before the read. Try again.');
+      return operation({ input, pinned, info });
+    },
+  );
 }
 
 function fileRevision({ id, etag }: FileInfo, contents: Uint8Array): string {
@@ -67,12 +72,17 @@ function fileRevision({ id, etag }: FileInfo, contents: Uint8Array): string {
 
 export async function readLayoutFile(file: any, cancellable: any = null) {
   const expectedId = await regularFileId(file, cancellable);
-  return withOpenFile(file, expectedId, cancellable, async ({ fd, info }) => {
-    const contents = await readDescriptor(fd, info.size, cancellable);
-    const revision = fileRevision(info, contents);
-    assertUnchanged(info, await layoutFileInfo(file, cancellable));
-    return { ...info, contents, revision };
-  });
+  return withOpenFile(
+    file,
+    expectedId,
+    cancellable,
+    async ({ input, info }) => {
+      const contents = await readDescriptor(input, info.size, cancellable);
+      const revision = fileRevision(info, contents);
+      assertUnchanged(info, await layoutFileInfo(file, cancellable));
+      return { ...info, contents, revision };
+    },
+  );
 }
 
 // Callers must never publish or describe an incomplete recovery copy as valid.
@@ -143,7 +153,7 @@ export async function removePrivateLayout(
     original,
     expected.id,
     cancellable,
-    async ({ fd, pinned, info }) => {
+    async ({ input, pinned, info }) => {
       if (info.changed !== expected.changed)
         throw new Error('Layout changed on disk before removal.');
       if (cancellable?.is_cancelled())
@@ -153,7 +163,7 @@ export async function removePrivateLayout(
         // Unlink itself changes ctime. Use a fresh baseline on the pinned
         // inode and cover both the asynchronous read and public confirmation.
         const unlinked = await pinnedFileInfo(pinned, null);
-        const bytes = await readDescriptor(fd, unlinked.size, null);
+        const bytes = await readDescriptor(input, unlinked.size, null);
         if (fileRevision(unlinked, bytes) !== expected.revision)
           throw new Error('Layout changed on disk during removal.');
         assertUnchanged(unlinked, await pinnedFileInfo(pinned, null));

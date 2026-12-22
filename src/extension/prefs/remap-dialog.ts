@@ -74,15 +74,13 @@ export class RemapDialog {
     group.add(this.errorRow);
     this.pager = new ItemPager(group, (index) => this.showPage(index));
     this.rows = new RowGroup(group);
-    this.destinations = new Gtk.StringList({
-      strings: [
-        'Select a workspace',
-        ...options.workspaceNames.map(
-          (name, index) =>
-            `${index + 1}. ${plainTextLine(workspaceDisplayName(name))}`,
-        ),
-      ],
-    });
+    this.destinations = Gtk.StringList.new([
+      'Select a workspace',
+      ...options.workspaceNames.map(
+        (name, index) =>
+          `${index + 1}. ${plainTextLine(workspaceDisplayName(name))}`,
+      ),
+    ]);
     this.selections = new Uint32Array(options.missing.length);
     if (this.options.workspaceNames.length === 0) {
       group.add(

@@ -6,6 +6,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,6 +42,22 @@ describe('local install', () => {
       write(join(root, file), file);
     }
   }
+
+  it('leaves a linked extension checkout untouched', () => {
+    buildFixture();
+    const paths = cliPaths({ HOME: root });
+    const checkout = join(root, 'checkout');
+    write(join(checkout, 'extension.js'), 'customized');
+    mkdirSync(dirname(paths.extensionDir), { recursive: true });
+    symlinkSync(checkout, paths.extensionDir, 'dir');
+    expect(() => installBuild(root, paths)).toThrow('real extension directory');
+    expect(readFileSync(join(checkout, 'extension.js'), 'utf8')).toBe(
+      'customized',
+    );
+    expect(existsSync(join(checkout, 'prefs.js'))).toBe(false);
+    expect(existsSync(paths.schemaPath)).toBe(false);
+    expect(existsSync(paths.cliPath)).toBe(false);
+  });
 
   it('checks each destination before publishing', () => {
     buildFixture();

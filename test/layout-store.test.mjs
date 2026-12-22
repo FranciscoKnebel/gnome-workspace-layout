@@ -145,6 +145,33 @@ describe('layout file identity and concurrency', () => {
     },
   );
 
+  it('refuses to apply a layout replaced after the last asynchronous sample', async () => {
+    let lookups = 0;
+    hooks.beforeLookup.mockImplementation((path) => {
+      if (path === 'B.json' && ++lookups === 2) {
+        Promise.resolve().then(() => replaceExternally(path));
+      }
+    });
+    const result = await applyLayout('B');
+    expect(result.ok).toBe(false);
+    expect(result.errors.join(' ')).toContain('changed on disk');
+    expect(runtimeStatus).not.toHaveBeenCalled();
+    expect((await readLayout('B')).layout).toEqual(replacement);
+    expect(descriptors.size).toBe(0);
+  });
+
+  it('replaces a sticky layout with only the new workspace entries', async () => {
+    const layout = {
+      name: 'B',
+      workspaces: {
+        Dev: { windows: [{ command: 'new', monitor: 0, position: 'left' }] },
+      },
+    };
+    await writeLayout(layout, true);
+    expect((await readLayout('B')).layout).toEqual(layout);
+    expect([...files.keys()]).toEqual(['B.json']);
+  });
+
   it('leaves the original intact if a forced publication fails', async () => {
     hooks.beforeMove.mockImplementationOnce(() => {
       throw new Error('Cannot rename staging file');

@@ -6,9 +6,9 @@ export function buildMonitorDropdown(
   onChanged: (index: number) => void,
   isUpdating: () => boolean,
 ): any {
-  const model = new Gtk.StringList({
-    strings: monitors.map((monitor) => `Monitor ${monitor.index}`),
-  });
+  const model = Gtk.StringList.new(
+    monitors.map((monitor) => `Monitor ${monitor.index}`),
+  );
   const dropdown = new Gtk.DropDown({
     model,
     valign: Gtk.Align.CENTER,

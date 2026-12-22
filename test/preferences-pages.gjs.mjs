@@ -72,7 +72,11 @@ async function checkResults(ids, notice) {
   const response = { ok: false, errors, messages: [] };
   app.client.apply = async () => response;
   await app.applyLayout({ name: 'Errors' });
-  const dialog = parent.get_visible_dialog();
+  const dialog =
+    parent.get_visible_dialog?.() ??
+    Gtk.Window.list_toplevels().find(
+      (window) => window.get_transient_for() === parent,
+    );
   const body = dialog.get_body();
   check(
     !parent.get_visible() && body.length < 1800 && body.includes(notice),

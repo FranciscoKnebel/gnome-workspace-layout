@@ -1,3 +1,4 @@
+import { createAlert } from './alert.js';
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -143,7 +144,7 @@ export class WorkspaceLayoutApp {
       'Applying now will skip the affected windows and report errors. Remap workspaces first to use the current workspace names.',
     );
 
-    const dialog = new Adw.AlertDialog({
+    const { dialog, present } = createAlert(this.window, {
       heading: 'Layout needs attention',
       body: lines.join('\n'),
     });
@@ -167,7 +168,7 @@ export class WorkspaceLayoutApp {
         this.applyLayout(preflight);
       }
     });
-    dialog.present(this.window);
+    present();
   }
 
   private async applyLayout(preflight: ApplyPreflight): Promise<void> {
