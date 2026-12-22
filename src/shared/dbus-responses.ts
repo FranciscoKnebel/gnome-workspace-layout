@@ -1,91 +1,138 @@
 import type { LayoutFile } from './layout.js';
 import { validateLayout } from './layout.js';
-import { validateLayoutSummary } from './layout-summary.js';
-import type { LayoutSummary } from './layout-summary.js';
-import { isRecord } from './objects.js';
-import { result, type OperationResult } from './result.js';
+import { isLayoutSummary } from './layout-summary.js';
+import { LAYOUT_PAGE_SIZE, type LayoutPage } from './layout-page.js';
+import { isOperationResult, result, type OperationResult } from './result.js';
 import type { RuntimeStatus } from './status.js';
-import { validateStatus } from './status.js';
-
-export type ParsedOperationResult = Record<string, unknown> & OperationResult;
+import { isRuntimeStatus } from './status.js';
 
 export type CapturePreview = OperationResult & {
+  // The original CLI wizard predates tagged D-Bus replies.
+  kind?: 'PreviewSetup';
   layout?: LayoutFile;
 };
 
-export type ReadLayoutResponse = OperationResult & {
-  layout: LayoutFile | null;
-};
+export type ListLayoutsResponse = OperationResult &
+  LayoutPage & {
+    kind: 'ListLayouts';
+  };
 
-export type OverviewResponse = OperationResult & {
+export type LayoutSnapshot = { layout: LayoutFile; revision: string };
+
+export type ReadLayoutResponse = OperationResult & { kind: 'ReadLayout' } & (
+    | ({ ok: true } & LayoutSnapshot)
+    | { ok: false; layout: null; revision: null }
+  );
+
+export type StatusResponse = OperationResult & {
+  kind: 'GetStatus';
   status: RuntimeStatus | null;
-  layouts: LayoutSummary[];
 };
-
-function response<T extends object>(
-  payload: T,
-  errors: string[] = [],
-  messages: string[] = [],
-): OperationResult & T {
-  return { ...payload, ...result(errors, messages) };
-}
 
 export function capturePreviewResult(
   layout: LayoutFile | undefined,
   errors: string[] = [],
   messages: string[] = [],
 ): CapturePreview {
-  const payload: Pick<CapturePreview, 'layout'> =
-    layout === undefined ? {} : { layout };
-  return response(payload, errors, messages);
+  return {
+    ...result(errors, messages),
+    kind: 'PreviewSetup',
+    ...(layout === undefined ? {} : { layout }),
+  };
 }
 
-export function readLayoutResult(
-  layout: LayoutFile | null,
+export function listLayoutsResult(
+  page: LayoutPage = { layouts: [], nextAfter: null },
   errors: string[] = [],
-  messages: string[] = [],
-): ReadLayoutResponse {
-  return response({ layout }, errors, messages);
+): ListLayoutsResponse {
+  return {
+    ...result(errors, []),
+    kind: 'ListLayouts',
+    ...page,
+  };
 }
 
-export function overviewResult(
+export function readLayoutResult(snapshot: LayoutSnapshot): ReadLayoutResponse {
+  return {
+    ...snapshot,
+    ok: true,
+    kind: 'ReadLayout',
+    errors: [],
+    messages: [],
+  };
+}
+
+export function readLayoutFailure(errors: string[]): ReadLayoutResponse {
+  return {
+    ok: false,
+    kind: 'ReadLayout',
+    errors,
+    messages: [],
+    layout: null,
+    revision: null,
+  };
+}
+
+export function statusResult(
   status: RuntimeStatus | null,
-  layouts: LayoutSummary[] = [],
   errors: string[] = [],
   messages: string[] = [],
-): OverviewResponse {
-  return response({ status, layouts }, errors, messages);
+): StatusResponse {
+  return {
+    ...result(errors, messages),
+    kind: 'GetStatus',
+    status,
+  };
 }
 
 export function isCapturePreview(
-  value: ParsedOperationResult,
+  value: unknown,
+  name?: string,
 ): value is CapturePreview {
   return (
-    value.layout === undefined ||
-    (isRecord(value.layout) && validateLayout(value.layout).errors.length === 0)
+    isOperationResult(value) &&
+    (value.kind === 'PreviewSetup' || value.kind === undefined) &&
+    (value.layout === undefined
+      ? !value.ok
+      : validateLayout(value.layout, name).errors.length === 0)
+  );
+}
+
+export function isListLayoutsResponse(
+  value: unknown,
+): value is ListLayoutsResponse {
+  return (
+    isOperationResult(value) &&
+    value.kind === 'ListLayouts' &&
+    Array.isArray(value.layouts) &&
+    value.layouts.length <= LAYOUT_PAGE_SIZE &&
+    value.layouts.every(isLayoutSummary) &&
+    (value.ok || value.layouts.length === 0) &&
+    (value.nextAfter === null ||
+      (value.layouts.length === LAYOUT_PAGE_SIZE &&
+        value.nextAfter === value.layouts.at(-1)?.name))
   );
 }
 
 export function isReadLayoutResponse(
-  value: ParsedOperationResult,
+  value: unknown,
+  name?: string,
 ): value is ReadLayoutResponse {
   return (
-    'layout' in value &&
-    (value.layout === null ||
-      (isRecord(value.layout) &&
-        validateLayout(value.layout).errors.length === 0))
+    isOperationResult(value) &&
+    value.kind === 'ReadLayout' &&
+    (value.ok
+      ? typeof value.revision === 'string' &&
+        value.revision.length > 0 &&
+        validateLayout(value.layout, name).errors.length === 0
+      : value.layout === null && value.revision === null)
   );
 }
 
-export function isOverviewResponse(
-  value: ParsedOperationResult,
-): value is OverviewResponse {
-  const statusValid =
-    value.status === null ||
-    (isRecord(value.status) && validateStatus(value.status).length === 0);
-  const layoutsValid =
-    Array.isArray(value.layouts) &&
-    value.layouts.every((layout) => validateLayoutSummary(layout).length === 0);
-
-  return statusValid && layoutsValid;
+export function isStatusResponse(value: unknown): value is StatusResponse {
+  return (
+    isOperationResult(value) &&
+    value.kind === 'GetStatus' &&
+    (value.ok ? isRuntimeStatus(value.status) : value.status === null)
+  );
 }

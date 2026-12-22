@@ -6,9 +6,9 @@ Accepted.
 
 ## Context
 
-The target environment is Fedora 44 with GNOME 50 on Wayland. The user wants a
-manual command that captures and reapplies layouts across named workspaces and
-indexed monitors. The layout must be editable as JSON and suitable for future
+The target environment is Fedora/GNOME Wayland with GNOME Shell 45 to 51. The
+user wants a manual command that captures and reapplies layouts across named
+workspaces and indexed monitors. The layout must be editable as JSON and suitable for future
 publication in the GNOME Extensions Store.
 
 Wayland prevents normal external scripts from controlling arbitrary application
@@ -31,17 +31,26 @@ preview and validates/saves the confirmed selection over separate D-Bus calls.
 The CLI owns the selection wizard. Waiting for terminal input holds no extension
 operation gate, and previewing a capture does not write a layout file.
 
-The extension also ships a libadwaita preferences window (`prefs.js`). It is
-another D-Bus client: listing layouts, previewing and saving captures, remapping
+The extension also ships a libadwaita preferences window. Its sources live
+under `src/extension/prefs/` and build separately as `prefs.js`. It acts as a
+D-Bus client for listing layouts, previewing and saving captures, remapping
 workspaces, applying layouts, editing window positions, and reading runtime
-status all call the extension. The preferences process never manipulates GNOME
-windows directly. The editor renders windows as monitor-relative rectangles and
-reuses the existing position format and `SaveSetup` validation, so no new layout
-fields are introduced.
+status. The preferences process never manipulates GNOME windows directly. The
+editor renders windows as monitor-relative rectangles and reuses the existing
+position format. Edit and Remap pass the file revision from
+`ReadLayout` to `UpdateLayout` for conflict detection. The revision stays out
+of the layout format. `SaveSetup` handles capture selections.
 
 Layouts are stored as one JSON file per layout in
 `~/.config/workspace-layout/layouts/<name>.json`. They point to an installed JSON
 Schema at `~/.local/share/workspace-layout/schema/workspace-layout.schema.json`.
+Content reads are asynchronous and restricted to regular files. New layouts and edits
+are staged on the same filesystem as the destination. The extension calls
+GNU `ln` with literal paths because GJS lacks a binding for `link(2)`. This
+publishes the complete JSON only if the destination is still free.
+After the last asynchronous read, the extension checks the original descriptor
+and public path metadata synchronously before releasing the staged edit. This
+keeps those final checks in the same turn of the Shell event loop.
 
 ## Consequences
 
@@ -53,7 +62,7 @@ Schema at `~/.local/share/workspace-layout/schema/workspace-layout.schema.json`.
 
 ## Initial Scope
 
-- GNOME Shell 50 only.
+- GNOME Shell 45 to 51.
 - No panel UI.
 - A preferences window for layout listing, capture selection, workspace remap,
   apply, visual position editing, and runtime status.

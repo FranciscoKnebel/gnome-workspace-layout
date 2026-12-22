@@ -1,128 +1,111 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import type { LayoutFile } from '../shared/layout.js';
-import { validateLayoutName } from '../shared/layout.js';
-import type {
-  LayoutEnvironment,
-  LayoutSummary,
-} from '../shared/layout-summary.js';
-import { summarizeLayout } from '../shared/layout-summary.js';
+import type { LayoutSnapshot } from '../shared/dbus-responses.js';
+import {
+  assertLayout,
+  checkLayoutText,
+  fitsLayoutFile,
+  parseLayoutDocument,
+  type LayoutFile,
+} from '../shared/layout.js';
+import { assertFileCurrent } from './file-input.js';
+import { changeLayoutFile } from './file-change.js';
+import { layoutAccess, readLayoutFile } from './layout-file.js';
 import { ensureDirectory, layoutPath, layoutsDir } from './paths.js';
 
 export function layoutExists(name: string): boolean {
   return GLib.file_test(layoutPath(name), GLib.FileTest.EXISTS);
 }
 
-export function readLayout(name: string): unknown {
-  return readLayoutFile(layoutPath(name));
-}
-
-function readLayoutFile(path: string): unknown {
-  const [, contents] = GLib.file_get_contents(path);
-  return JSON.parse(new TextDecoder().decode(contents));
-}
-
-export function writeLayout(name: string, layout: LayoutFile): string {
-  ensureDirectory(layoutsDir());
-  const path = layoutPath(name);
-  GLib.file_set_contents(path, `${JSON.stringify(layout, null, 2)}\n`);
-  return path;
-}
-
-export function deleteLayout(name: string): string {
-  const path = layoutPath(name);
-
-  if (!GLib.file_test(path, GLib.FileTest.EXISTS)) {
-    throw new Error(`Layout not found: ${name}`);
-  }
-
-  Gio.File.new_for_path(path).delete(null);
-  return path;
-}
-
-export function listLayouts(environment: LayoutEnvironment): LayoutSummary[] {
-  const directory = layoutsDir();
-
-  if (!GLib.file_test(directory, GLib.FileTest.IS_DIR)) {
-    return [];
-  }
-
-  const enumerator = Gio.File.new_for_path(directory).enumerate_children(
-    'standard::name,standard::type,time::modified',
-    Gio.FileQueryInfoFlags.NONE,
-    null,
-  );
-  const summaries: LayoutSummary[] = [];
-
-  try {
-    for (;;) {
-      const info = enumerator.next_file(null);
-      if (info === null) {
-        break;
-      }
-
-      const filename = info.get_name();
-      if (
-        info.get_file_type() !== Gio.FileType.REGULAR ||
-        !filename.endsWith('.json')
-      ) {
-        continue;
-      }
-
-      const name = filename.slice(0, -'.json'.length);
-      const path = GLib.build_filenamev([directory, filename]);
-      const modifiedAt = info.get_attribute_uint64('time::modified') || null;
-
-      if (validateLayoutName(name).length > 0) {
-        summaries.push(
-          invalidSummary(name, path, modifiedAt, [
-            `Invalid layout file name: ${filename}`,
-          ]),
-        );
-        continue;
-      }
-
-      let layout: unknown;
-      try {
-        layout = readLayoutFile(path);
-      } catch (error) {
-        summaries.push(
-          invalidSummary(name, path, modifiedAt, [
-            `Could not read layout: ${String(error)}`,
-          ]),
-        );
-        continue;
-      }
-
-      summaries.push(
-        summarizeLayout(layout, environment, { name, path, modifiedAt }),
-      );
-    }
-  } finally {
-    enumerator.close(null);
-  }
-
-  return summaries.sort((left, right) => left.name.localeCompare(right.name));
-}
-
-function invalidSummary(
+export async function readLayout(
   name: string,
-  path: string,
-  modifiedAt: number | null,
-  errors: string[],
-): LayoutSummary {
-  return {
-    name,
-    path,
-    windowCount: 0,
-    workspaceCount: 0,
-    stickyCount: 0,
-    workspaces: [],
-    monitors: [],
-    valid: false,
-    errors,
-    missingWorkspaces: [],
-    missingMonitors: [],
-    modifiedAt,
-  };
+  cancellable: any = null,
+): Promise<LayoutSnapshot> {
+  return layoutAccess.read(async () => {
+    const file = Gio.File.new_for_path(layoutPath(name));
+    const snapshot = await readLayoutFile(file, cancellable);
+    const layout = parseLayoutDocument(snapshot.contents);
+    assertLayout(layout, name);
+    // An external writer can replace the path after Gio takes its last
+    // asynchronous sample but before we finish validating the commands.
+    assertFileCurrent(file, snapshot);
+    return { layout, revision: snapshot.revision };
+  });
+}
+
+function serialize(layout: LayoutFile): string {
+  const text = `${JSON.stringify(layout, null, 2)}\n`;
+  if (fitsLayoutFile(text)) return text;
+  // Don't reject a valid layout just because indentation pushed it over the limit.
+  const compact = JSON.stringify(layout);
+  checkLayoutText(compact);
+  return compact;
+}
+
+export async function writeLayout(
+  layout: LayoutFile,
+  force: boolean,
+  cancellable: any = null,
+): Promise<string> {
+  const path = layoutPath(layout.name);
+  ensureDirectory(layoutsDir());
+  const contents = serialize(layout);
+  await layoutAccess.write(async () => {
+    if (cancellable?.is_cancelled())
+      throw new Error('Layout change cancelled.');
+    await changeLayoutFile(
+      Gio.File.new_for_path(path),
+      { kind: force ? 'replace' : 'create', contents },
+      force
+        ? `Layout ${layout.name} changed on disk during replacement.`
+        : `Layout already exists: ${layout.name}. Use --force to replace it or choose another name.`,
+      cancellable,
+    );
+  });
+  return path;
+}
+
+export async function updateLayout(
+  name: string,
+  serialized: string,
+  revision: string,
+  beforePublish?: () => void,
+  cancellable: any = null,
+): Promise<string> {
+  checkLayoutText(serialized);
+  const layout: unknown = JSON.parse(serialized);
+  assertLayout(layout, name);
+  const path = layoutPath(name);
+  await layoutAccess.write(() =>
+    changeLayoutFile(
+      Gio.File.new_for_path(path),
+      {
+        kind: 'update',
+        name,
+        contents: serialize(layout),
+        revision,
+        beforePublish,
+      },
+      `Layout ${name} changed on disk. Reload it before saving.`,
+      cancellable,
+    ),
+  );
+  return path;
+}
+
+export async function deleteLayout(
+  name: string,
+  revision: string,
+  cancellable: any = null,
+): Promise<string> {
+  const path = layoutPath(name);
+  await layoutAccess.write(() =>
+    changeLayoutFile(
+      Gio.File.new_for_path(path),
+      { kind: 'delete', revision },
+      `Layout ${name} changed on disk. Refresh the list before deleting it.`,
+      cancellable,
+    ),
+  );
+  return path;
 }

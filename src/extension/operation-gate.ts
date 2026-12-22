@@ -4,7 +4,9 @@ import { result } from '../shared/result.js';
 export class OperationGate {
   private inProgress = false;
 
-  run(operation: () => OperationResult): OperationResult {
+  async run(
+    operation: () => OperationResult | Promise<OperationResult>,
+  ): Promise<OperationResult> {
     if (this.inProgress) {
       return result(
         ['Another workspace-layout operation is already running'],
@@ -14,7 +16,7 @@ export class OperationGate {
 
     this.inProgress = true;
     try {
-      return operation();
+      return await operation();
     } finally {
       this.inProgress = false;
     }

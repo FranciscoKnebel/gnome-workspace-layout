@@ -4,7 +4,7 @@ Thanks for helping improve Workspace Layout.
 
 ## Development Requirements
 
-- GNOME Shell 50 for manual extension testing.
+- GNOME Shell 45 to 51 for manual extension testing.
 - Node.js 22 or newer. Node.js 24+ is preferred.
 - npm 10 or newer.
 - `zip`, `unzip`, and `tar` for `npm run package:release`.
@@ -38,6 +38,12 @@ Lint uses `oxlint` and formatting uses `oxfmt`, configured in `.oxlintrc.json` a
 
 ## Local Testing
 
+On a graphical session with GJS, GTK 4, libadwaita and `dbus-run-session`,
+run the optional integration tests with `npm run test:gjs`. These use a
+temporary configuration directory and private session bus to exercise editor
+widgets, file conflicts, asynchronous listing and cancellation. They do not
+require an installed extension.
+
 Build and install the extension, CLI, and schema for the current user:
 
 ```bash
@@ -57,7 +63,7 @@ For the optional setup wizard, follow the
 ## Project Layout
 
 - `src/extension/`: GNOME Shell extension code. This is the only layer that should manipulate GNOME windows through Shell APIs.
-- `src/prefs/`: GTK4/libadwaita preferences UI. This is the only layer that should use GNOME preferences APIs.
+- `src/extension/prefs/`: GTK4/libadwaita preferences UI. This is the only layer that should use GNOME preferences APIs.
 - `src/cli/`: Node.js CLI that calls the extension over D-Bus and handles installation.
 - `src/shared/`: pure TypeScript code shared by the CLI, extension, and preferences UI.
 - `schema/`: JSON Schema for layout files.

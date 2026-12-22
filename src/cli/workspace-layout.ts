@@ -1,15 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertLayoutName } from '../shared/layout.js';
-import { workspaceLayoutPaths } from '../shared/paths.js';
-import type { OperationResult } from '../shared/result.js';
+import { cliPaths, EXTENSION_UUID, installBuild } from './install.js';
+import { plainTextLine } from '../shared/display.js';
+import { printResult } from './output.js';
 import { configureSetup } from './configure-setup.js';
 import { callExtension, quoteDbusString } from './extension-client.js';
 import { parseSetupOptions } from './setup.js';
-
-const EXTENSION_UUID = 'workspace-layout@franciscoknebel.com';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -50,17 +48,15 @@ try {
       throw new Error(`Unknown command: ${command}`);
   }
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(
+    plainTextLine(error instanceof Error ? error.message : String(error)),
+  );
   process.exitCode = 1;
 }
 
 function runDoctor(): void {
   const localChecks: string[] = [];
-  const home = process.env.HOME ?? '';
-  const paths = workspaceLayoutPaths(
-    join(home, '.config'),
-    join(home, '.local/share'),
-  );
+  const paths = cliPaths(process.env);
   localChecks.push(`CLI: ${process.argv[1]}`);
   localChecks.push(`Expected extension UUID: ${EXTENSION_UUID}`);
   localChecks.push(`Layouts: ${paths.layoutsDir}`);
@@ -84,48 +80,12 @@ function runDoctor(): void {
 }
 
 function installLocal(): void {
-  const home = process.env.HOME;
-  if (home === undefined) {
-    throw new Error('HOME is not set');
-  }
+  const paths = cliPaths(process.env);
+  installBuild(projectRoot, paths);
+  restoreSelinuxContext(paths.extensionDir);
 
-  const extensionDir = join(
-    home,
-    '.local/share/gnome-shell/extensions',
-    EXTENSION_UUID,
-  );
-  const cliDir = join(home, '.local/bin');
-  const schemaDir = join(home, '.local/share/workspace-layout/schema');
-
-  rmSync(extensionDir, { recursive: true, force: true });
-  mkdirSync(extensionDir, { recursive: true });
-  mkdirSync(cliDir, { recursive: true });
-  mkdirSync(schemaDir, { recursive: true });
-
-  copyFileSync(
-    join(projectRoot, 'dist/extension.js'),
-    join(extensionDir, 'extension.js'),
-  );
-  copyFileSync(
-    join(projectRoot, 'dist/prefs.js'),
-    join(extensionDir, 'prefs.js'),
-  );
-  copyFileSync(
-    join(projectRoot, 'dist/metadata.json'),
-    join(extensionDir, 'metadata.json'),
-  );
-  copyFileSync(
-    join(projectRoot, 'dist/schema/workspace-layout.schema.json'),
-    join(schemaDir, 'workspace-layout.schema.json'),
-  );
-  copyFileSync(
-    join(projectRoot, 'bin/workspace-layout.js'),
-    join(cliDir, 'workspace-layout'),
-  );
-  restoreSelinuxContext(extensionDir);
-
-  console.log(`Installed extension to ${extensionDir}`);
-  console.log(`Installed CLI to ${join(cliDir, 'workspace-layout')}`);
+  console.log(plainTextLine(`Installed extension to ${paths.extensionDir}`));
+  console.log(plainTextLine(`Installed CLI to ${paths.cliPath}`));
   console.log('Restart GNOME Shell or log out/in, then enable the extension.');
 }
 
@@ -140,26 +100,14 @@ function restoreSelinuxContext(path: string): void {
 
   if (result.status !== 0) {
     console.warn(
-      `Could not restore SELinux context for ${path}: ${result.stderr.trim()}`,
+      plainTextLine(
+        `Could not restore SELinux context for ${path}: ${result.stderr.trim()}`,
+      ),
     );
     return;
   }
 
-  console.log(`Restored SELinux context for ${path}`);
-}
-
-function printResult(result: OperationResult): void {
-  for (const message of result.messages) {
-    console.log(message);
-  }
-
-  for (const error of result.errors) {
-    console.error(error);
-  }
-
-  if (!result.ok) {
-    process.exitCode = 1;
-  }
+  console.log(plainTextLine(`Restored SELinux context for ${path}`));
 }
 
 function requireName(name: string | undefined): asserts name is string {
@@ -179,7 +127,7 @@ Usage:
   workspace-layout setup <name> [--include-minimized] [--force] [--configure]
   workspace-layout apply <name>
   workspace-layout doctor
-  workspace-layout install
+  workspace-layout install  (from a built source checkout)
 
 Use setup --configure to choose which windows to save in an interactive wizard.
 Layouts are stored in ~/.config/workspace-layout/layouts/<name>.json.

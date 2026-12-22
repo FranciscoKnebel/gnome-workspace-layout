@@ -9,6 +9,13 @@ describe('parseGdbusSingleString', () => {
     expect(parseGdbusSingleString(`('{"ok":true}',)\n`)).toBe('{"ok":true}');
   });
 
+  it('reads a multi-megabyte preview without exhausting the regex stack', () => {
+    const title = 'x'.repeat(8 * 1024 * 1024);
+    const json = JSON.stringify({ label: 'a\nb', title });
+    const output = "('" + json.replaceAll('\\', '\\\\') + "',)";
+    expect(parseGdbusSingleString(output)).toBe(json);
+  });
+
   it('accepts double-quoted strings with escaped quotes and backslashes', () => {
     expect(
       parseGdbusSingleString(

@@ -1,10 +1,12 @@
 import { resolvePosition } from '../shared/geometry.js';
-import { windowDisplayName } from '../shared/display.js';
+import { windowDisplayName, workspaceDisplayName } from '../shared/display.js';
+import { planApplication, type LaunchTarget } from '../shared/apply-plan.js';
 import {
-  assertLayout,
-  layoutWindowsInApplyOrder,
-  type LayoutWindow,
-} from '../shared/layout.js';
+  layoutEnvironment,
+  sameLayoutEnvironment,
+  type ApplyPreflight,
+} from '../shared/layout-summary.js';
+import { runtimeStatus } from './status-service.js';
 import { readLayout } from './layout-store.js';
 import type { OperationResult } from '../shared/result.js';
 import { result } from '../shared/result.js';
@@ -15,21 +17,52 @@ import {
   launchAndWaitForNewWindow,
   makeStickyWindow,
   placeWindow,
+  yieldToShell,
 } from './shell.js';
 
-export function applyLayout(name: string): OperationResult {
+// Awaiting an already rejected promise does not let GLib dispatch events.
+const APPLY_BATCH_SIZE = 32;
+
+export async function applyLayout(
+  name: string,
+  preflight?: Omit<ApplyPreflight, 'name'>,
+  cancellable: any = null,
+): Promise<OperationResult> {
   const errors: string[] = [];
   const messages: string[] = [];
 
   try {
-    const layout = readLayout(name);
-    assertLayout(layout);
+    const { layout, revision } = await readLayout(name, cancellable);
+    if (cancellable?.is_cancelled())
+      return result(['Layout application cancelled.'], []);
+    const environment = layoutEnvironment(runtimeStatus());
+    if (
+      preflight &&
+      (preflight.revision !== revision ||
+        !sameLayoutEnvironment(preflight.environment, environment))
+    ) {
+      return result(
+        [
+          'The layout, workspaces or monitors changed. Review the layout and try Apply again.',
+        ],
+        [],
+      );
+    }
 
-    for (const target of layoutWindowsInApplyOrder(layout)) {
-      const placement =
-        target.kind === 'sticky'
-          ? launchAndPlaceStickyWindow(target.window)
-          : launchAndPlaceWorkspaceWindow(target.window, target.workspaceName);
+    let processed = 0;
+    for (const step of planApplication(layout, environment)) {
+      if (processed === APPLY_BATCH_SIZE) {
+        await yieldToShell();
+        processed = 0;
+      }
+      if (cancellable?.is_cancelled())
+        return result([...errors, 'Layout application cancelled.'], messages);
+      processed++;
+      if (step.kind === 'skip') {
+        errors.push(step.error);
+        continue;
+      }
+      const placement = await launchAndPlaceWindow(step, cancellable);
       errors.push(...placement.errors);
       messages.push(...placement.messages);
     }
@@ -40,66 +73,57 @@ export function applyLayout(name: string): OperationResult {
   return result(errors, messages);
 }
 
-function launchAndPlaceStickyWindow(
-  windowEntry: LayoutWindow,
-): OperationResult {
-  return launchAndPlaceWindow(
-    windowEntry,
-    getActiveWorkspaceIndex(),
-    'sticky windows',
-    makeStickyWindow,
-  );
-}
-
-function launchAndPlaceWorkspaceWindow(
-  windowEntry: LayoutWindow,
-  workspaceName: string,
-): OperationResult {
-  const workspace = findWorkspaceByName(workspaceName);
-  if (workspace === null) {
-    return result([`Workspace not found: ${workspaceName}`], []);
+function resolveDestination(target: LaunchTarget) {
+  const monitor = getMonitorRect(target.window.monitor);
+  if (!monitor)
+    throw new Error(`Monitor ${target.window.monitor} is no longer available`);
+  if (target.kind === 'sticky') {
+    return {
+      monitor,
+      index: getActiveWorkspaceIndex(),
+      name: 'sticky windows',
+      assign: makeStickyWindow,
+    };
   }
-
-  return launchAndPlaceWindow(
-    windowEntry,
-    workspace.index(),
-    workspaceName,
-    (created) => created.change_workspace(workspace),
-  );
+  const workspace = findWorkspaceByName(target.workspaceName);
+  if (!workspace || workspace.index() !== target.workspaceIndex) {
+    throw new Error(
+      `Workspace changed or is no longer available: ${workspaceDisplayName(target.workspaceName)}`,
+    );
+  }
+  return {
+    monitor,
+    index: target.workspaceIndex,
+    name: workspaceDisplayName(target.workspaceName),
+    assign: (created: any) => created.change_workspace(workspace),
+  };
 }
 
-function launchAndPlaceWindow(
-  windowEntry: LayoutWindow,
-  workspaceIndex: number,
-  workspaceName: string,
-  placeInWorkspace: (window: any) => void,
-): OperationResult {
+async function launchAndPlaceWindow(
+  target: LaunchTarget,
+  cancellable: any,
+): Promise<OperationResult> {
+  const displayName = windowDisplayName(target.window);
   try {
-    const displayName = windowDisplayName(windowEntry);
-    const monitorRect = getMonitorRect(windowEntry.monitor);
-
-    if (monitorRect === null) {
-      return result(
-        [`Monitor ${windowEntry.monitor} not found for ${displayName}`],
-        [],
-      );
-    }
-
-    const created = launchAndWaitForNewWindow(windowEntry, workspaceIndex);
-
-    if (created === null) {
-      return result([`Timed out waiting for ${displayName}`], []);
-    }
-
-    placeInWorkspace(created);
-    placeWindow(created, resolvePosition(windowEntry.position, monitorRect));
-
-    if (windowEntry.minimized === true) {
-      created.minimize();
-    }
-
-    return result([], [`Placed ${displayName} on ${workspaceName}`]);
+    const { index, name } = resolveDestination(target);
+    const placed = await launchAndWaitForNewWindow(
+      target.window,
+      index,
+      (created) => {
+        if (cancellable?.is_cancelled())
+          throw new Error('Layout application cancelled.');
+        const destination = resolveDestination(target);
+        destination.assign(created);
+        placeWindow(
+          created,
+          resolvePosition(target.window.position, destination.monitor),
+        );
+        if (target.window.minimized) created.minimize();
+      },
+    );
+    if (!placed) return result([`Timed out waiting for ${displayName}`], []);
+    return result([], [`Placed ${displayName} on ${name}`]);
   } catch (error) {
-    return result([String(error)], []);
+    return result([`Could not place ${displayName}: ${String(error)}`], []);
   }
 }

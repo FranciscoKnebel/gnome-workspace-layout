@@ -1,13 +1,18 @@
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import type { Rect } from '../shared/geometry.js';
-import { buildLaunchCommand } from '../shared/launch-command.js';
+import { detectLaunchedWindow } from '../shared/window-detection.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import type { MonitorStatus, WorkspaceStatus } from '../shared/status.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
+import { unmaximizeWindow } from './window-maximize.js';
+import {
+  findWorkspaceIndex,
+  legacyWorkspaceName,
+} from '../shared/workspace-names.js';
 import { DEFAULT_TIMEOUT_MS } from './constants.js';
 
-const WINDOW_METADATA_RETRY_MS = 50;
 const activeWindowWaitCancels = new Set<() => void>();
 let windowWaitsEnabled = false;
 
@@ -24,18 +29,18 @@ export function getWindows(): any[] {
 }
 
 export function findWorkspaceByName(name: string): any | null {
-  const manager = global.workspace_manager;
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    const workspace = manager.get_workspace_by_index(index);
-    if (getWorkspaceName(workspace) === name) {
-      return workspace;
-    }
-  }
-  return null;
+  const index = findWorkspaceIndex(getWorkspaceNames(), name);
+  return index === null
+    ? null
+    : global.workspace_manager.get_workspace_by_index(index);
 }
 
-export function getWorkspaceName(workspace: any): string {
-  return workspace.get_name?.() ?? `Workspace ${workspace.index() + 1}`;
+export function getWorkspaceNames(): string[] {
+  return Array.from(
+    { length: getWorkspaceCount() },
+    (_, index) =>
+      Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index),
+  );
 }
 
 export function getActiveWorkspaceIndex(): number {
@@ -63,19 +68,12 @@ export function getMonitors(): MonitorStatus[] {
 }
 
 export function getWorkspaces(): WorkspaceStatus[] {
-  const manager = global.workspace_manager;
   const activeIndex = getActiveWorkspaceIndex();
-  const workspaces: WorkspaceStatus[] = [];
-
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    workspaces.push({
-      index,
-      name: getWorkspaceName(manager.get_workspace_by_index(index)),
-      active: index === activeIndex,
-    });
-  }
-
-  return workspaces;
+  return getWorkspaceNames().map((name, index) => ({
+    index,
+    name,
+    active: index === activeIndex,
+  }));
 }
 
 export function windowKey(window: any): string {
@@ -84,152 +82,104 @@ export function windowKey(window: any): string {
   );
 }
 
-export function launchWindow(
+// Resolve the app or parse the command before enumerating windows or
+// allocating any sources. The launch itself runs with the listener installed.
+function prepareLaunch(
   windowEntry: LayoutWindow,
   workspaceIndex: number,
-): { pid?: number } {
+): () => number | undefined {
   if (windowEntry.command !== undefined) {
     const [parsed, argv] = GLib.shell_parse_argv(windowEntry.command);
     if (!parsed) {
       throw new Error(`Could not parse command: ${windowEntry.command}`);
     }
-
-    const [spawned, pid] = GLib.spawn_async(
-      null,
-      argv,
-      null,
-      GLib.SpawnFlags.SEARCH_PATH,
-      null,
-    );
-    if (!spawned) {
-      throw new Error(`Could not launch command: ${windowEntry.command}`);
-    }
-
-    return { pid };
+    return () => {
+      const [spawned, pid] = GLib.spawn_async(
+        null,
+        argv,
+        null,
+        GLib.SpawnFlags.SEARCH_PATH,
+        null,
+      );
+      if (!spawned) {
+        throw new Error(`Could not launch command: ${windowEntry.command}`);
+      }
+      return pid;
+    };
   }
 
   if (windowEntry.appId !== undefined) {
     const app = Shell.AppSystem.get_default().lookup_app(windowEntry.appId);
-    if (app === null) {
-      throw new Error(`App not found: ${windowEntry.appId}`);
-    }
-    app.open_new_window(workspaceIndex);
-    return {};
+    if (!app) throw new Error(`App not found: ${windowEntry.appId}`);
+    return () => {
+      app.open_new_window(workspaceIndex);
+      return undefined;
+    };
   }
 
   throw new Error('Window entry must define command or appId');
 }
 
-export function launchAndWaitForNewWindow(
-  windowEntry: LayoutWindow,
-  workspaceIndex: number,
-): any | null {
-  if (!windowWaitsEnabled) {
-    throw new Error('Window wait cancelled because the extension is disabled');
-  }
-
-  const before = new Set(getWindows().map(windowKey));
-  const candidates = new Set<any>();
-  const context = GLib.MainContext.default();
-  const timeoutMs = windowEntry.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  let found: any | null = null;
-  let finished = false;
-  let cancelled = false;
-  let signalId = 0;
-  let retrySourceId = 0;
-  let timeoutSourceId = 0;
-  let launchPid: number | undefined;
-
-  const finish = (window: any | null): void => {
-    if (finished) {
-      return;
-    }
-
-    found = window;
-    finished = true;
-  };
-
-  const matchCandidate = (): void => {
-    for (const window of candidates) {
-      if (
-        isWindowReadyForPlacement(window) &&
-        !before.has(windowKey(window)) &&
-        matchesWindowIdentity(windowIdentity(window), windowEntry, launchPid)
-      ) {
-        finish(window);
-        return;
-      }
-    }
-  };
-
-  const cancel = (): void => {
-    cancelled = true;
-    finish(null);
-  };
-  activeWindowWaitCancels.add(cancel);
-
-  try {
-    signalId = global.display.connect(
-      'window-created',
-      (_display: any, window: any) => {
-        candidates.add(window);
-        matchCandidate();
-      },
-    );
-
-    retrySourceId = GLib.timeout_add(
-      GLib.PRIORITY_DEFAULT,
-      WINDOW_METADATA_RETRY_MS,
-      () => {
-        if (finished) {
-          retrySourceId = 0;
-          return GLib.SOURCE_REMOVE;
-        }
-
-        matchCandidate();
-        if (finished) {
-          retrySourceId = 0;
-          return GLib.SOURCE_REMOVE;
-        }
-
-        return GLib.SOURCE_CONTINUE;
-      },
-    );
-
-    timeoutSourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, timeoutMs, () => {
-      timeoutSourceId = 0;
-      finish(null);
+export function yieldToShell(): Promise<void> {
+  return new Promise((resolve) => {
+    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+      resolve();
       return GLib.SOURCE_REMOVE;
     });
+  });
+}
 
-    launchPid = launchWindow(windowEntry, workspaceIndex).pid;
+export async function launchAndWaitForNewWindow(
+  windowEntry: LayoutWindow,
+  workspaceIndex: number,
+  onReady?: (window: any) => void,
+): Promise<any | null> {
+  const disabled = 'Window wait cancelled because the extension is disabled';
+  if (!windowWaitsEnabled) throw new Error(disabled);
 
-    while (!finished) {
-      context.iteration(true);
-    }
-
-    if (cancelled) {
-      throw new Error(
-        'Window wait cancelled because the extension is disabled',
+  const launch = prepareLaunch(windowEntry, workspaceIndex);
+  const display = global.display;
+  return detectLaunchedWindow({
+    getExistingWindows: () => global.display.list_all_windows(),
+    getWindows,
+    key: windowKey,
+    matches: (window, pid) =>
+      isWindowReadyForPlacement(window) &&
+      matchesWindowIdentity(windowIdentity(window), windowEntry, pid),
+    subscribe: (created) => {
+      const id = display.connect(
+        'window-created',
+        (_display: any, window: any) => created(window),
       );
-    }
-
-    return found;
-  } finally {
-    activeWindowWaitCancels.delete(cancel);
-
-    if (signalId !== 0) {
-      global.display.disconnect(signalId);
-    }
-
-    if (retrySourceId !== 0) {
-      GLib.source_remove(retrySourceId);
-    }
-
-    if (timeoutSourceId !== 0) {
-      GLib.source_remove(timeoutSourceId);
-    }
-  }
+      return () => display.disconnect(id);
+    },
+    onClosed: (window, closed) => {
+      const id = window.connect('unmanaged', closed);
+      return () => window.disconnect(id);
+    },
+    schedule: (ms, callback) => {
+      let sourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+        sourceId = 0;
+        callback();
+        return GLib.SOURCE_REMOVE;
+      });
+      return () => {
+        if (sourceId !== 0) {
+          GLib.source_remove(sourceId);
+          sourceId = 0;
+        }
+      };
+    },
+    registerCancel: (cancel) => {
+      activeWindowWaitCancels.add(cancel);
+      return () => {
+        activeWindowWaitCancels.delete(cancel);
+      };
+    },
+    launch,
+    onReady,
+    timeoutMs: windowEntry.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  });
 }
 
 export function enableWindowWaits(): void {
@@ -250,7 +200,7 @@ export function placeWindow(window: any, rect: Rect): void {
   }
 
   if (window.maximized_horizontally || window.maximized_vertically) {
-    window.unmaximize(3);
+    unmaximizeWindow(window, Meta.MaximizeFlags.BOTH);
   }
 
   window.move_resize_frame(false, rect.x, rect.y, rect.width, rect.height);
@@ -267,7 +217,6 @@ export function makeStickyWindow(window: any): void {
 export function capturedWindowDetails(window: any): {
   appId?: string;
   appName?: string;
-  command?: string;
   monitorIndex: number;
   rect: Rect;
   title: string;
@@ -276,16 +225,10 @@ export function capturedWindowDetails(window: any): {
   const app = Shell.WindowTracker.get_default().get_window_app(window);
   const appId = app?.get_id?.();
   const wmClass = window.get_wm_class?.();
-  const desktopFile = readDesktopFile(appId);
-  const command = buildLaunchCommand({
-    ...(appId ? { appId } : {}),
-    ...(desktopFile ? { desktopFile } : {}),
-  });
 
   return {
     ...(appId ? { appId } : {}),
     ...(app?.get_name?.() ? { appName: app.get_name() } : {}),
-    ...(command ? { command } : {}),
     monitorIndex: window.get_monitor(),
     rect: rectToPlain(window.get_frame_rect()),
     title: window.get_title?.() ?? '',
@@ -320,34 +263,4 @@ function isNormalWindow(window: any): boolean {
 function isWindowReadyForPlacement(window: any): boolean {
   const actor = window.get_compositor_private?.();
   return isNormalWindow(window) && actor !== null && actor !== undefined;
-}
-
-function readDesktopFile(appId: string | undefined): string | undefined {
-  if (appId === undefined) {
-    return undefined;
-  }
-
-  const dataDirectories = [
-    GLib.get_user_data_dir(),
-    ...GLib.get_system_data_dirs(),
-  ];
-
-  for (const dataDirectory of dataDirectories) {
-    const filename = GLib.build_filenamev([
-      dataDirectory,
-      'applications',
-      appId,
-    ]);
-
-    try {
-      const [success, contents] = GLib.file_get_contents(filename);
-      if (success) {
-        return new TextDecoder().decode(contents);
-      }
-    } catch {
-      continue;
-    }
-  }
-
-  return undefined;
 }

@@ -132,3 +132,116 @@ Exec=example --name %c
     ).toBe("gtk-launch 'org.example.App'");
   });
 });
+
+it('generates Flatpak commands without new-window actions and strips forwarding placeholders', () => {
+  expect(
+    buildLaunchCommand({
+      appId: 'com.google.Chrome.desktop',
+      desktopFile:
+        '[Desktop Entry]\nExec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=/app/bin/chrome --file-forwarding com.google.Chrome --profile-directory="Profile 1" @@u %U @@',
+    }),
+  ).toBe(
+    '/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=/app/bin/chrome com.google.Chrome --profile-directory="Profile 1"',
+  );
+});
+
+it('preserves sandboxed browser PWA arguments', () => {
+  expect(
+    buildLaunchCommand({
+      appId: 'pwa.desktop',
+      execLine:
+        'flatpak run com.google.Chrome --profile-directory=Default --app-id=abc %U',
+    }),
+  ).toBe(
+    'flatpak run com.google.Chrome --profile-directory=Default --app-id=abc',
+  );
+});
+
+it('leaves commands absent for unavailable Electron desktop entries', () => {
+  expect(
+    buildLaunchCommand({
+      appId: 'electron.desktop',
+      desktopFileAvailable: false,
+    }),
+  ).toBeUndefined();
+});
+
+it.each([
+  'flatpak run org.gimp.GIMP --name=%c',
+  'flatpak run org.gimp.GIMP "unterminated',
+  'flatpak run org.gimp.GIMP --file=%F',
+])('falls back for unsupported Flatpak Exec syntax: %s', (execLine) => {
+  expect(buildLaunchCommand({ appId: 'org.gimp.GIMP.desktop', execLine })).toBe(
+    "gtk-launch 'org.gimp.GIMP'",
+  );
+});
+
+it('preserves marker-like text inside quoted arguments', () => {
+  expect(
+    buildLaunchCommand({
+      execLine: 'flatpak run app --profile="My @@ profile" %U',
+    }),
+  ).toBe('flatpak run app --profile="My @@ profile"');
+});
+
+it('keeps file forwarding when the group contains a literal path', () => {
+  expect(
+    buildLaunchCommand({
+      execLine:
+        'flatpak run --file-forwarding org.gnome.TextEditor @@ /home/user/private/notes.txt @@',
+    }),
+  ).toBe(
+    'flatpak run --file-forwarding org.gnome.TextEditor @@ /home/user/private/notes.txt @@',
+  );
+});
+
+it('drops file forwarding when the group only has field codes', () => {
+  expect(
+    buildLaunchCommand({
+      execLine: 'flatpak run --file-forwarding org.gnome.TextEditor @@ %f @@',
+    }),
+  ).toBe('flatpak run org.gnome.TextEditor');
+});
+
+it('discards groups containing only directory codes', () => {
+  expect(
+    buildLaunchCommand({
+      execLine: 'flatpak run --file-forwarding app @@ %D @@ @@u %U @@',
+    }),
+  ).toBe('flatpak run app');
+});
+
+it('retains literal forwarding and escaped percentages in mixed groups', () => {
+  expect(
+    buildLaunchCommand({
+      execLine:
+        'flatpak run --file-forwarding app @@ %D @@ @@ "/a  b/50%%" %F @@',
+    }),
+  ).toBe('flatpak run --file-forwarding app @@ "/a  b/50%" @@');
+});
+
+it.each(['example', 'flatpak run app'])(
+  'delegates quoted field codes in %s to the desktop launcher',
+  (command) => {
+    const exec = command + ' --profile="Work %U Test"';
+    expect(
+      buildLaunchCommand({
+        appId: 'org.example.App.desktop',
+        desktopFile:
+          '[Desktop Entry]\nActions=new-window;\n[Desktop Action new-window]\nExec=' +
+          exec,
+      }),
+    ).toBe("gtk-launch 'org.example.App'");
+  },
+);
+
+it('preserves quoted forwarding markers around literal paths', () => {
+  const execLine =
+    'flatpak run --file-forwarding app "@@" "/path/My Notes.txt" "@@"';
+  expect(buildLaunchCommand({ execLine })).toBe(execLine);
+});
+
+it('preserves application arguments that resemble launcher options', () => {
+  const execLine = 'flatpak run app -- --file-forwarding';
+  expect(buildLaunchCommand({ execLine })).toBe(execLine);
+});

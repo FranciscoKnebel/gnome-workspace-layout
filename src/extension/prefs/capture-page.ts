@@ -1,31 +1,31 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import { selectCapturedWindows } from '../shared/layout-transform.js';
+import { plural, workspaceDisplayName } from '../../shared/display.js';
+import { selectCapturedWindows } from '../../shared/layout-transform.js';
 import {
   layoutWindowsInApplyOrder,
   validateLayoutName,
   type LayoutFile,
   type LayoutWindowTarget,
-} from '../shared/layout.js';
-import type { LayoutSummary } from '../shared/layout-summary.js';
-import type { OperationResult } from '../shared/result.js';
+} from '../../shared/layout.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
+import type { OperationResult } from '../../shared/result.js';
+import { previewResult } from '../../shared/result-preview.js';
+import type { WindowRequests } from './window-requests.js';
 import type { ExtensionClient } from './client.js';
+import { ItemPager } from './item-pager.js';
 import {
+  copyDetailsButton,
   formatWindowDetails,
   formatWindowTitle,
-  plural,
   RowGroup,
   singleLine,
 } from './ui.js';
 
 type CapturePageOptions = {
   client: ExtensionClient;
-  onSaved: (name: string) => void;
-};
-
-type WindowCheck = {
-  index: number;
-  check: any;
+  requests: WindowRequests;
+  onSaved: (result: OperationResult) => void;
 };
 
 export class CapturePage {
@@ -43,10 +43,13 @@ export class CapturePage {
   private readonly saveButton: any;
   private readonly discardButton: any;
   private readonly resultRows: RowGroup;
+  private readonly pager: ItemPager;
   private readonly previewRows: RowGroup;
-  private readonly checks: WindowCheck[] = [];
+  private targets: LayoutWindowTarget[] = [];
+  private selected = new Set<number>();
   private preview: LayoutFile | null = null;
   private layouts: LayoutSummary[] = [];
+  private completeList = false;
   private connected = false;
   private busy = false;
 
@@ -66,6 +69,9 @@ export class CapturePage {
       description: 'Unchecked windows are left out of the saved layout.',
     });
     this.previewGroup.visible = false;
+    this.pager = new ItemPager(this.previewGroup, (index) =>
+      this.showPage(index),
+    );
     this.previewRows = new RowGroup(this.previewGroup);
     this.saveGroup = new Adw.PreferencesGroup();
     this.saveGroup.visible = false;
@@ -148,9 +154,14 @@ export class CapturePage {
     this.updateSensitivity();
   }
 
-  setLayouts(layouts: LayoutSummary[], connected: boolean): void {
+  setLayouts(
+    layouts: LayoutSummary[],
+    connected: boolean,
+    complete: boolean,
+  ): void {
     this.layouts = layouts;
     this.connected = connected;
+    this.completeList = connected && complete;
     this.updateNameStatus();
     this.updateSensitivity();
   }
@@ -182,23 +193,31 @@ export class CapturePage {
           ? 'The existing layout with this name will be replaced.'
           : 'This name already exists. Enable Replace an existing layout to overwrite it.',
       );
+    } else if (!this.completeList) {
+      this.nameStatusRow.set_subtitle(
+        'Preview will check whether this name already exists.',
+      );
     } else {
       this.nameStatusRow.set_subtitle('New layout.');
     }
   }
 
   private updateSensitivity(): void {
+    this.previewGroup.set_sensitive(!this.busy);
     this.nameRow.set_sensitive(!this.busy);
     this.includeMinimizedRow.set_sensitive(!this.busy);
     this.forceRow.set_sensitive(!this.busy);
     this.previewButton.set_sensitive(!this.busy && this.connected);
     this.saveButton.set_sensitive(
-      !this.busy && this.preview !== null && this.checkedCount() > 0,
+      !this.busy &&
+        this.connected &&
+        this.preview !== null &&
+        this.selected.size > 0,
     );
     this.discardButton.set_sensitive(!this.busy && this.preview !== null);
   }
 
-  private previewCapture(): void {
+  private async previewCapture(): Promise<void> {
     const name = this.nameRow.get_text();
     const nameErrors = validateLayoutName(name);
 
@@ -212,11 +231,14 @@ export class CapturePage {
     }
 
     this.clearPreview();
-    const preview = this.options.client.previewSetup(
-      name,
-      this.includeMinimizedRow.get_active(),
-      this.forceRow.get_active(),
+    const preview = await this.options.requests.run(() =>
+      this.options.client.previewSetup(
+        name,
+        this.includeMinimizedRow.get_active(),
+        this.forceRow.get_active(),
+      ),
     );
+    if (!preview) return;
 
     if (!preview.ok || preview.layout === undefined) {
       this.showMessages(preview);
@@ -224,32 +246,38 @@ export class CapturePage {
     }
 
     this.preview = preview.layout;
-    this.buildPreviewRows(preview.layout);
+    this.targets = layoutWindowsInApplyOrder(preview.layout);
+    this.selected = new Set(this.targets.keys());
+    this.showPage(0);
     this.previewGroup.visible = true;
     this.saveGroup.visible = true;
     this.resultGroup.visible = false;
     this.updateSensitivity();
   }
 
-  private buildPreviewRows(layout: LayoutFile): void {
-    this.clearPreviewRows();
+  private showPage(index: number): void {
+    this.previewRows.clear();
 
-    const targets = layoutWindowsInApplyOrder(layout);
-    const groups = new Map<string, Array<{ index: number; target: any }>>();
+    const page = this.pager.show(this.targets, index);
+    const groups = new Map<
+      string | null,
+      Array<{ index: number; target: LayoutWindowTarget }>
+    >();
 
-    targets.forEach((target: LayoutWindowTarget, index: number) => {
-      const label =
-        target.kind === 'sticky'
-          ? 'All workspaces (sticky)'
-          : target.workspaceName;
+    page.items.forEach((target, offset) => {
+      const label = target.kind === 'sticky' ? null : target.workspaceName;
       const group = groups.get(label) ?? [];
-      group.push({ index, target });
+      group.push({ index: page.first + offset, target });
       groups.set(label, group);
     });
 
     for (const [label, entries] of groups) {
       const expander = new Adw.ExpanderRow({
-        title: singleLine(label),
+        title: singleLine(
+          label === null
+            ? 'All workspaces (sticky)'
+            : workspaceDisplayName(label),
+        ),
         subtitle: plural(entries.length, 'window'),
       });
       expander.set_expanded(true);
@@ -261,32 +289,30 @@ export class CapturePage {
         });
         windowRow.set_subtitle_lines(2);
         const check = new Gtk.CheckButton({
-          active: true,
+          active: this.selected.has(entry.index),
           valign: Gtk.Align.CENTER,
         });
-        check.connect('toggled', () => this.updateSensitivity());
+        check.connect('toggled', () => {
+          if (check.get_active()) this.selected.add(entry.index);
+          else this.selected.delete(entry.index);
+          this.updateSensitivity();
+        });
         windowRow.add_suffix(check);
         expander.add_row(windowRow);
-        this.checks.push({ index: entry.index, check });
       }
 
       this.previewRows.add(expander);
     }
   }
 
-  private saveLayout(): void {
+  private async saveLayout(): Promise<void> {
     if (this.preview === null) {
       return;
     }
 
     let selected: LayoutFile;
     try {
-      selected = selectCapturedWindows(
-        this.preview,
-        this.checks
-          .filter((entry) => entry.check.get_active())
-          .map((entry) => entry.index),
-      );
+      selected = selectCapturedWindows(this.preview, [...this.selected]);
     } catch (error) {
       this.showMessages({
         ok: false,
@@ -296,11 +322,10 @@ export class CapturePage {
       return;
     }
 
-    const savedName = selected.name;
-    const response = this.options.client.saveSetup(
-      JSON.stringify(selected),
-      this.forceRow.get_active(),
+    const response = await this.options.requests.run(() =>
+      this.options.client.saveSetup(selected, this.forceRow.get_active()),
     );
+    if (!response) return;
 
     if (!response.ok) {
       this.showMessages(response);
@@ -308,38 +333,30 @@ export class CapturePage {
     }
 
     this.clearPreview();
-    this.options.onSaved(savedName);
+    this.options.onSaved(response);
   }
 
   private clearPreview(): void {
     this.preview = null;
-    this.clearPreviewRows();
+    this.previewRows.clear();
+    this.selected.clear();
+    this.targets = [];
     this.previewGroup.visible = false;
     this.saveGroup.visible = false;
     this.updateSensitivity();
   }
 
-  private clearPreviewRows(): void {
-    this.previewRows.clear();
-    this.checks.length = 0;
-  }
-
-  private checkedCount(): number {
-    return this.checks.filter((entry) => entry.check.get_active()).length;
-  }
-
   private showMessages(messageResult: OperationResult): void {
     this.resultRows.clear();
-
-    if (
-      messageResult.messages.length === 0 &&
-      messageResult.errors.length === 0
-    ) {
-      this.resultGroup.visible = false;
-      return;
+    const { summary, messages, errors } = previewResult(messageResult);
+    this.resultGroup.visible = messages.length + errors.length > 0;
+    if (summary) {
+      const row = new Adw.ActionRow({ title: 'Summary', subtitle: summary });
+      row.add_suffix(copyDetailsButton(messageResult));
+      this.resultRows.add(row);
     }
 
-    for (const message of messageResult.messages) {
+    for (const message of messages) {
       const row = new Adw.ActionRow({
         title: 'Message',
         subtitle: singleLine(message),
@@ -348,7 +365,7 @@ export class CapturePage {
       this.resultRows.add(row);
     }
 
-    for (const error of messageResult.errors) {
+    for (const error of errors) {
       const row = new Adw.ActionRow({
         title: 'Error',
         subtitle: singleLine(error),
@@ -357,7 +374,5 @@ export class CapturePage {
       row.add_prefix(new Gtk.Image({ icon_name: 'dialog-error-symbolic' }));
       this.resultRows.add(row);
     }
-
-    this.resultGroup.visible = true;
   }
 }

@@ -28,3 +28,8 @@ declare module 'resource:///org/gnome/shell/extensions/extension.js' {
 }
 
 declare const global: any;
+
+declare module 'gi://GioUnix' {
+  const GioUnix: any;
+  export default GioUnix;
+}

@@ -1,16 +1,52 @@
-import { isNonNegativeInteger, isRecord } from './objects.js';
-import { validateLayout } from './layout.js';
+import { workspaceDisplayName } from './display.js';
+import type { RuntimeStatus } from './status.js';
+import { isNonNegativeInteger, isRecord, isStringArray } from './objects.js';
+import { isLayoutText, validateLayout } from './layout.js';
+import { findWorkspaceIndex } from './workspace-names.js';
 
 export type LayoutEnvironment = {
   workspaces: string[];
   monitors: number[];
 };
 
+export function layoutEnvironment(status: RuntimeStatus): LayoutEnvironment {
+  return {
+    workspaces: status.workspaces.map((workspace) => workspace.name),
+    monitors: status.monitors.map((monitor) => monitor.index),
+  };
+}
+
+export type ApplyPreflight = {
+  name: string;
+  revision: string;
+  environment: LayoutEnvironment;
+};
+
+export function sameLayoutEnvironment(
+  a: LayoutEnvironment,
+  b: LayoutEnvironment,
+): boolean {
+  return (
+    a.workspaces.length === b.workspaces.length &&
+    a.workspaces.every((name, index) => name === b.workspaces[index]) &&
+    a.monitors.length === b.monitors.length &&
+    a.monitors.every((monitor, index) => monitor === b.monitors[index])
+  );
+}
+
+// These arrays are display previews. Match and remap only with the keys
+// from the original layout, never with an abbreviated name.
+const TARGET_PREVIEW_LIMIT = 8;
+
 export type LayoutSummary = {
   name: string;
+  revision: string | null;
   path?: string;
   windowCount: number;
   workspaceCount: number;
+  monitorCount: number;
+  missingWorkspaceCount: number;
+  missingMonitorCount: number;
   stickyCount: number;
   workspaces: string[];
   monitors: number[];
@@ -22,6 +58,7 @@ export type LayoutSummary = {
 };
 
 export type LayoutSummaryMetadata = {
+  revision?: string;
   name?: string;
   path?: string;
   modifiedAt?: number | null;
@@ -32,9 +69,12 @@ export function summarizeLayout(
   environment: LayoutEnvironment,
   metadata: LayoutSummaryMetadata = {},
 ): LayoutSummary {
-  const validation = validateLayout(layout);
-  const workspaces = readWorkspaceNames(layout);
-  const windows = readWindows(layout);
+  const validation = validateLayout(layout, metadata.name);
+  // Don't scan, duplicate or render the rest of a malformed document after
+  // validation has stopped at its diagnostic limit.
+  const details = validation.truncated ? null : layout;
+  const workspaces = readWorkspaceNames(details);
+  const windows = readWindows(details);
   const monitors = [
     ...new Set(
       windows.map((window) => window.monitor).filter(isNonNegativeInteger),
@@ -43,23 +83,34 @@ export function summarizeLayout(
   const name =
     metadata.name ??
     (isRecord(layout) && typeof layout.name === 'string' ? layout.name : '');
+  const missingWorkspaces = workspaces.filter(
+    (workspace) =>
+      findWorkspaceIndex(environment.workspaces, workspace) === null,
+  );
+  const missingMonitors = monitors.filter(
+    (monitor) => !environment.monitors.includes(monitor),
+  );
 
   return {
     name,
+    revision: metadata.revision ?? null,
     ...(metadata.path === undefined ? {} : { path: metadata.path }),
     windowCount: windows.length,
     workspaceCount: workspaces.length,
-    stickyCount: readStickyEntries(layout).length,
-    workspaces,
-    monitors,
+    monitorCount: monitors.length,
+    missingWorkspaceCount: missingWorkspaces.length,
+    missingMonitorCount: missingMonitors.length,
+    stickyCount: readStickyEntries(details).length,
+    workspaces: workspaces
+      .slice(0, TARGET_PREVIEW_LIMIT)
+      .map(workspaceDisplayName),
+    monitors: monitors.slice(0, TARGET_PREVIEW_LIMIT),
     valid: validation.errors.length === 0,
     errors: validation.errors,
-    missingWorkspaces: workspaces.filter(
-      (workspace) => !environment.workspaces.includes(workspace),
-    ),
-    missingMonitors: monitors.filter(
-      (monitor) => !environment.monitors.includes(monitor),
-    ),
+    missingWorkspaces: missingWorkspaces
+      .slice(0, TARGET_PREVIEW_LIMIT)
+      .map(workspaceDisplayName),
+    missingMonitors: missingMonitors.slice(0, TARGET_PREVIEW_LIMIT),
     modifiedAt: metadata.modifiedAt ?? null,
   };
 }
@@ -69,15 +120,16 @@ function readWorkspaceNames(layout: unknown): string[] {
     return [];
   }
 
-  return Object.keys(layout.workspaces);
+  // Invalid names must not reach the native widgets in the layout list.
+  return Object.keys(layout.workspaces).filter(isLayoutText);
 }
 
-function readWindows(layout: unknown): Array<{ monitor?: unknown }> {
+function readWindows(layout: unknown): Record<string, unknown>[] {
   if (!isRecord(layout)) {
     return [];
   }
 
-  const windows: Array<{ monitor?: unknown }> = [];
+  const windows: Record<string, unknown>[] = [];
 
   if (isRecord(layout.workspaces)) {
     for (const workspace of Object.values(layout.workspaces)) {
@@ -110,80 +162,36 @@ function readStickyEntries(layout: unknown): unknown[] {
   return layout.sticky;
 }
 
-export function validateLayoutSummary(value: unknown): string[] {
-  if (!isRecord(value)) {
-    return ['layout summary must be an object'];
-  }
+export function isLayoutSummary(value: unknown): value is LayoutSummary {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    (value.revision === null ||
+      (typeof value.revision === 'string' && value.revision.length > 0)) &&
+    (value.path === undefined || typeof value.path === 'string') &&
+    isNonNegativeInteger(value.windowCount) &&
+    isNonNegativeInteger(value.stickyCount) &&
+    isStringArray(value.workspaces) &&
+    validPreview(value.workspaces, value.workspaceCount) &&
+    Array.isArray(value.monitors) &&
+    value.monitors.every(isNonNegativeInteger) &&
+    validPreview(value.monitors, value.monitorCount) &&
+    typeof value.valid === 'boolean' &&
+    isStringArray(value.errors) &&
+    isStringArray(value.missingWorkspaces) &&
+    validPreview(value.missingWorkspaces, value.missingWorkspaceCount) &&
+    value.missingWorkspaceCount <= value.workspaceCount &&
+    Array.isArray(value.missingMonitors) &&
+    value.missingMonitors.every(isNonNegativeInteger) &&
+    validPreview(value.missingMonitors, value.missingMonitorCount) &&
+    value.missingMonitorCount <= value.monitorCount &&
+    (value.modifiedAt === null || Number.isFinite(value.modifiedAt))
+  );
+}
 
-  const errors: string[] = [];
-
-  if (typeof value.name !== 'string') {
-    errors.push('layout summary.name must be a string');
-  }
-
-  if (!isNonNegativeInteger(value.windowCount)) {
-    errors.push('layout summary.windowCount must be a non-negative integer');
-  }
-
-  if (!isNonNegativeInteger(value.workspaceCount)) {
-    errors.push('layout summary.workspaceCount must be a non-negative integer');
-  }
-
-  if (!isNonNegativeInteger(value.stickyCount)) {
-    errors.push('layout summary.stickyCount must be a non-negative integer');
-  }
-
-  if (
-    !Array.isArray(value.workspaces) ||
-    !value.workspaces.every((name) => typeof name === 'string')
-  ) {
-    errors.push('layout summary.workspaces must contain strings');
-  }
-
-  if (
-    !Array.isArray(value.monitors) ||
-    !value.monitors.every(isNonNegativeInteger)
-  ) {
-    errors.push('layout summary.monitors must contain non-negative integers');
-  }
-
-  if (typeof value.valid !== 'boolean') {
-    errors.push('layout summary.valid must be a boolean');
-  }
-
-  if (
-    !Array.isArray(value.errors) ||
-    !value.errors.every((error) => typeof error === 'string')
-  ) {
-    errors.push('layout summary.errors must contain strings');
-  }
-
-  if (
-    !Array.isArray(value.missingWorkspaces) ||
-    !value.missingWorkspaces.every((name) => typeof name === 'string')
-  ) {
-    errors.push('layout summary.missingWorkspaces must contain strings');
-  }
-
-  if (
-    !Array.isArray(value.missingMonitors) ||
-    !value.missingMonitors.every(isNonNegativeInteger)
-  ) {
-    errors.push(
-      'layout summary.missingMonitors must contain non-negative integers',
-    );
-  }
-
-  if (value.path !== undefined && typeof value.path !== 'string') {
-    errors.push('layout summary.path must be a string when present');
-  }
-
-  if (
-    value.modifiedAt !== null &&
-    (typeof value.modifiedAt !== 'number' || !Number.isFinite(value.modifiedAt))
-  ) {
-    errors.push('layout summary.modifiedAt must be a number or null');
-  }
-
-  return errors;
+function validPreview(values: unknown[], count: unknown): count is number {
+  return (
+    isNonNegativeInteger(count) &&
+    values.length === Math.min(count, TARGET_PREVIEW_LIMIT)
+  );
 }

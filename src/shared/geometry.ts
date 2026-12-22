@@ -51,12 +51,26 @@ export function resolvePosition(position: WindowPosition, monitor: Rect): Rect {
 }
 
 export function relativeToAbsolute(rect: RelativeRect, monitor: Rect): Rect {
+  const horizontal = projectAxis(rect.x, rect.width, monitor.width);
+  const vertical = projectAxis(rect.y, rect.height, monitor.height);
   return {
-    x: monitor.x + Math.round(rect.x * monitor.width),
-    y: monitor.y + Math.round(rect.y * monitor.height),
-    width: Math.round(rect.width * monitor.width),
-    height: Math.round(rect.height * monitor.height),
+    x: monitor.x + horizontal.start,
+    y: monitor.y + vertical.start,
+    width: horizontal.size,
+    height: vertical.size,
   };
+}
+
+// Rounding both halves up can push a fitting rectangle past the far edge.
+// Preserve explicit overflow, but keep at least one pixel on the monitor.
+export function projectAxis(offset: number, size: number, extent: number) {
+  const pixels = Math.max(1, Math.round(size * extent));
+  const fits = offset + size <= 1 + Number.EPSILON;
+  const start = Math.min(
+    Math.round(offset * extent),
+    extent - (fits ? pixels : 1),
+  );
+  return { start, size: pixels };
 }
 
 export function absoluteToRelative(rect: Rect, monitor: Rect): RelativeRect {

@@ -1,28 +1,19 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import { copyLayout } from '../shared/copy.js';
 import {
-  editorPosition,
+  dragEditorPosition,
   editorRect,
-  editorTargets,
   hitEditorHandle,
   hitEditorRect,
-  moveEditorRect,
-  resizeEditorRect,
+  visibleEditorTargets,
   type EditorHandle,
   type EditorRect,
   type EditorTarget,
-} from '../shared/layout-editor.js';
-import {
-  withEditorMonitor,
-  withEditorPosition,
-} from '../shared/layout-transform.js';
-import type {
-  LayoutFile,
-  PositionPreset,
-  WindowPosition,
-} from '../shared/layout.js';
-import type { MonitorStatus, RuntimeStatus } from '../shared/status.js';
+} from '../../shared/layout-editor.js';
+import { EditorDraft } from '../../shared/editor-draft.js';
+import type { WindowPosition } from '../../shared/layout.js';
+import type { MonitorStatus, RuntimeStatus } from '../../shared/status.js';
+import { WindowRequests } from './window-requests.js';
 import type { ExtensionClient } from './client.js';
 import {
   canvasHandleRadius,
@@ -37,37 +28,37 @@ import {
   buildMonitorDropdown,
   setMonitorSelection,
 } from './monitor-widgets.js';
-import { showResult } from './ui.js';
+import type { LayoutSnapshot } from '../../shared/dbus-responses.js';
+import { confirmDestructive, showResult } from './ui.js';
 
 type EditorWindowOptions = {
   parentWindow: any;
   client: ExtensionClient;
-  name: string;
   status: RuntimeStatus;
-  layout: LayoutFile;
+  snapshot: LayoutSnapshot;
   onSaved: () => void;
 };
 
 type DragState = {
-  index: number;
-  mode: 'move' | 'resize';
-  handle?: EditorHandle;
-  rect: EditorRect;
+  handle: EditorHandle | null;
+  start: WindowPosition;
 };
 
 export class EditorWindow {
   private readonly options: EditorWindowOptions;
   private readonly window: any;
+  private readonly requests: WindowRequests;
   private readonly drawing: any;
-  private readonly initialLayout: LayoutFile;
   private readonly monitors: MonitorStatus[];
   private readonly viewDropdown: any;
   private readonly form: EditorForm;
   private readonly windowList: EditorWindowList;
   private readonly saveButton: any;
-  private layout: LayoutFile;
-  private monitorIndex: number;
+  private source: LayoutSnapshot;
+  private draft: EditorDraft;
+  private monitor: MonitorStatus;
   private selectedIndex: number | null = null;
+  private pageTargets: EditorTarget[] = [];
   private visible: CanvasEntry[] = [];
   private drag: DragState | null = null;
   private metrics: CanvasMetrics = { scale: 1, offsetX: 0, offsetY: 0 };
@@ -76,17 +67,22 @@ export class EditorWindow {
   constructor(options: EditorWindowOptions) {
     this.options = options;
     this.monitors = options.status.monitors;
-    this.monitorIndex = this.monitors[0].index;
-    this.initialLayout = copyLayout(options.layout);
-    this.layout = copyLayout(options.layout);
+    this.monitor = this.monitors[0];
+    this.source = options.snapshot;
+    this.draft = new EditorDraft(this.source.layout);
 
     this.window = new Adw.Window({
-      title: `Edit ${options.name}`,
+      title: `Edit ${this.source.layout.name}`,
       default_width: 1100,
       default_height: 720,
     });
     this.window.set_transient_for(options.parentWindow);
     this.window.set_modal(true);
+    this.window.set_destroy_with_parent(true);
+    this.requests = new WindowRequests(this.window, (busy) => {
+      this.window.set_sensitive(!busy);
+      this.saveButton.set_label(busy ? 'Saving...' : 'Save layout');
+    });
 
     const toolbar = new Adw.ToolbarView();
     const header = new Adw.HeaderBar();
@@ -128,7 +124,8 @@ export class EditorWindow {
     });
     const viewGroup = new Adw.PreferencesGroup({
       title: 'Monitor',
-      description: 'Select the monitor shown on the canvas.',
+      description:
+        'The canvas shows windows on the current page for this monitor.',
     });
     const viewRow = new Adw.ActionRow({ title: 'View' });
     this.viewDropdown = buildMonitorDropdown(
@@ -144,12 +141,9 @@ export class EditorWindow {
     this.form = new EditorForm({
       monitors: this.monitors,
       onMonitorChange: (monitor) => this.changeWindowMonitor(monitor),
-      onPresetChange: (preset) => this.changePreset(preset),
       onPositionChange: (position) => this.changePosition(position),
     });
-    this.windowList = new EditorWindowList((target) =>
-      this.onWindowSelected(target),
-    );
+    this.windowList = new EditorWindowList((index) => this.setSelection(index));
 
     const page = new Adw.PreferencesPage();
     page.add(this.form.group);
@@ -160,7 +154,7 @@ export class EditorWindow {
     toolbar.set_content(paned);
     this.window.set_content(toolbar);
 
-    this.refreshAll();
+    this.renderSelection(null);
   }
 
   present(): void {
@@ -184,23 +178,21 @@ export class EditorWindow {
     this.drawing.add_controller(gesture);
   }
 
-  private currentMonitor(): MonitorStatus {
-    return (
-      this.monitors.find((monitor) => monitor.index === this.monitorIndex) ??
-      this.monitors[0]
-    );
-  }
-
   private monitorSize(): { width: number; height: number } {
-    const monitor = this.currentMonitor();
-    return { width: monitor.width, height: monitor.height };
-  }
-
-  private monitorRect(): EditorRect {
-    return { x: 0, y: 0, ...this.monitorSize() };
+    const { width, height } = this.monitor;
+    return { width, height };
   }
 
   private draw(cr: any, width: number, height: number): void {
+    // Only the selected entry can change between frames. Keep its old
+    // rectangle available for hit testing until Cairo paints the new one.
+    const selected = this.visible.at(-1);
+    if (selected && selected.index === this.selectedIndex) {
+      selected.rect = editorRect(
+        this.draft.targets[selected.index].window.position,
+        this.monitorSize(),
+      );
+    }
     this.metrics = drawEditorCanvas(cr, width, height, {
       monitor: this.monitorSize(),
       entries: this.visible,
@@ -210,14 +202,8 @@ export class EditorWindow {
   }
 
   private selectedRect(): EditorRect | null {
-    if (this.selectedIndex === null) {
-      return null;
-    }
-
-    return (
-      this.visible.find((entry) => entry.index === this.selectedIndex)?.rect ??
-      null
-    );
+    const top = this.visible.at(-1);
+    return top?.index === this.selectedIndex ? top.rect : null;
   }
 
   private toMonitorPoint(
@@ -228,209 +214,165 @@ export class EditorWindow {
   }
 
   private onDragBegin(startX: number, startY: number): void {
+    this.drag = null;
+    // Leaving a field may have queued a redraw just before the gesture.
+    // Hit-test the frame under the pointer, then use the committed position.
     const point = this.toMonitorPoint(startX, startY);
     const selected = this.selectedRect();
     const handleRadius = canvasHandleRadius(this.metrics);
     const handle =
       selected === null ? null : hitEditorHandle(selected, point, handleRadius);
 
-    if (selected !== null && handle !== null && this.selectedIndex !== null) {
-      this.drag = {
-        index: this.selectedIndex,
-        mode: 'resize',
-        handle,
-        rect: { ...selected },
-      };
-      return;
+    const index =
+      handle === null ? hitEditorRect(this.visible, point) : this.selectedIndex;
+    if (!this.form.commitFields()) return;
+    if (index !== this.selectedIndex) this.renderSelection(index);
+    if (index !== null) {
+      this.drag = { handle, start: this.draft.targets[index].window.position };
     }
-
-    const hit = hitEditorRect(this.visible, point);
-    if (hit === null) {
-      this.drag = null;
-      this.setSelection(null);
-      return;
-    }
-
-    const rect = this.visible.find((entry) => entry.index === hit)?.rect;
-    if (rect === undefined) {
-      return;
-    }
-
-    this.setSelection(hit);
-    this.drag = { index: hit, mode: 'move', rect: { ...rect } };
   }
 
   private onDragUpdate(offsetX: number, offsetY: number): void {
-    const drag = this.drag;
-    if (drag === null) {
-      return;
-    }
-
-    const size = this.monitorSize();
-    const dx = offsetX / this.metrics.scale;
-    const dy = offsetY / this.metrics.scale;
-    const rect =
-      drag.mode === 'move' || drag.handle === undefined
-        ? moveEditorRect(drag.rect, dx, dy, size)
-        : resizeEditorRect(drag.rect, drag.handle, dx, dy, size);
-
-    this.applyChange(
-      (layout) =>
-        withEditorPosition(layout, drag.index, editorPosition(rect, size)),
-      () => this.refreshPositionViews(),
-    );
-  }
-
-  private onDragEnd(): void {
     if (this.drag === null) {
       return;
     }
 
+    this.changePosition(
+      dragEditorPosition(
+        this.drag.start,
+        this.drag.handle,
+        offsetX / this.metrics.scale,
+        offsetY / this.metrics.scale,
+        this.monitorSize(),
+      ),
+    );
+  }
+
+  private onDragEnd(): void {
     this.drag = null;
-    this.refreshWindowList();
   }
 
-  private onWindowSelected(target: EditorTarget): void {
-    this.showMonitor(target.monitor);
-    this.setSelection(target.index);
-  }
-
-  private changeViewMonitor(monitorIndex: number): void {
-    if (this.updating) {
+  private changeViewMonitor(index: number): void {
+    if (!this.form.commitFields()) {
+      this.syncViewDropdown();
       return;
     }
-
-    this.showMonitor(monitorIndex);
-    this.setSelection(this.visible[0]?.index ?? null);
+    const monitor = this.monitors.find((item) => item.index === index);
+    if (monitor) {
+      this.monitor = monitor;
+      const matches = (target: EditorTarget) => target.window.monitor === index;
+      const first =
+        this.pageTargets.find(matches) ?? this.draft.targets.find(matches);
+      this.renderSelection(first?.index ?? null);
+    }
   }
 
-  private showMonitor(monitorIndex: number): void {
-    this.monitorIndex = monitorIndex;
-    this.refreshCanvas();
+  private changeWindowMonitor(monitorIndex: number): void {
+    if (this.selectedIndex === null) {
+      return;
+    }
+    this.draft.setMonitor(this.selectedIndex, monitorIndex);
+    this.renderSelection(this.selectedIndex);
+  }
+
+  private changePosition(position: WindowPosition): void {
+    if (this.selectedIndex === null) {
+      return;
+    }
+    this.draft.setPosition(this.selectedIndex, position);
+    this.drawing.queue_draw();
+    this.form.syncPosition();
+  }
+
+  private setSelection(index: number | null): void {
+    if (this.form.commitFields()) this.renderSelection(index);
+  }
+
+  private renderSelection(index: number | null): void {
+    this.drag = null;
+    this.selectedIndex = index;
+    const targets = this.draft.targets;
+    const target = index === null ? undefined : targets[index];
+    const monitor = this.monitors.find(
+      (item) => item.index === target?.window.monitor,
+    );
+    if (monitor) {
+      this.monitor = monitor;
+    }
+    this.syncViewDropdown();
+    this.pageTargets = this.windowList.render(targets, index);
+    this.refreshCanvas(this.pageTargets);
+    this.form.setTarget(target);
+  }
+
+  private syncViewDropdown(): void {
     this.updating = true;
     try {
-      setMonitorSelection(this.viewDropdown, this.monitors, monitorIndex);
+      setMonitorSelection(this.viewDropdown, this.monitors, this.monitor.index);
     } finally {
       this.updating = false;
     }
   }
 
-  private changeWindowMonitor(monitorIndex: number): void {
-    const index = this.selectedIndex;
-    if (index === null) {
-      return;
-    }
-
-    this.applyChange(
-      (layout) => withEditorMonitor(layout, index, monitorIndex),
-      () => this.refreshPlacementViews(),
-    );
-  }
-
-  private changePreset(preset: PositionPreset): void {
-    const index = this.selectedIndex;
-    if (index === null) {
-      return;
-    }
-
-    this.applyChange(
-      (layout) => withEditorPosition(layout, index, preset),
-      () => this.refreshPositionViews(),
-    );
-  }
-
-  private changePosition(position: WindowPosition): void {
-    const index = this.selectedIndex;
-    if (index === null) {
-      return;
-    }
-
-    this.applyChange(
-      (layout) => withEditorPosition(layout, index, position),
-      () => this.refreshPlacementViews(),
-    );
-  }
-
-  private applyChange(
-    transform: (layout: LayoutFile) => LayoutFile,
-    refreshViews: () => void,
-  ): void {
-    this.layout = transform(this.layout);
-    refreshViews();
-  }
-
-  private refreshPositionViews(): void {
-    this.refreshCanvas();
-    this.syncForm();
-  }
-
-  private refreshPlacementViews(): void {
-    this.refreshCanvas();
-    this.refreshWindowList();
-    this.syncForm();
-  }
-
-  private setSelection(index: number | null): void {
-    this.selectedIndex = index;
-    this.refreshWindowList();
-    this.syncForm();
-    this.drawing.queue_draw();
-  }
-
-  private refreshAll(): void {
-    this.updating = true;
-    setMonitorSelection(this.viewDropdown, this.monitors, this.monitorIndex);
-    this.updating = false;
-    this.refreshCanvas();
-    this.refreshWindowList();
-    this.syncForm();
-  }
-
-  private refreshCanvas(): void {
+  private refreshCanvas(targets: EditorTarget[]): void {
     const size = this.monitorSize();
-    this.visible = editorTargets(this.layout)
-      .filter((target) => target.monitor === this.monitorIndex)
-      .map((target) => ({
-        index: target.index,
-        rect: editorRect(target.position, size),
-        label: target.label,
-      }));
+    this.visible = visibleEditorTargets(
+      targets,
+      this.monitor.index,
+      this.selectedIndex,
+    ).map((target) => ({
+      index: target.index,
+      rect: editorRect(target.window.position, size),
+      label: target.canvasLabel,
+    }));
     this.drawing.queue_draw();
-  }
-
-  private refreshWindowList(): void {
-    this.windowList.render(editorTargets(this.layout), this.selectedIndex);
-  }
-
-  private syncForm(): void {
-    const target =
-      this.selectedIndex === null
-        ? undefined
-        : editorTargets(this.layout)[this.selectedIndex];
-    this.form.setTarget(target, this.monitorSize(), this.monitorRect());
   }
 
   private revert(): void {
-    this.layout = copyLayout(this.initialLayout);
-    this.monitorIndex = this.monitors[0].index;
-    this.selectedIndex = null;
-    this.drag = null;
-    this.refreshAll();
+    this.draft = new EditorDraft(this.source.layout);
+    this.monitor = this.monitors[0];
+    this.renderSelection(null);
   }
 
-  private save(): void {
-    const response = this.options.client.saveSetup(
-      JSON.stringify({ ...this.layout, name: this.options.name }),
-      true,
+  private async save(): Promise<void> {
+    if (!this.form.commitFields()) {
+      return;
+    }
+    const response = await this.requests.run(() =>
+      this.options.client.updateLayout(
+        this.source.layout.name,
+        this.draft.layout,
+        this.source.revision,
+      ),
     );
+    if (!response) return;
 
     if (!response.ok) {
-      showResult(this.window, 'Could not save layout', response);
+      confirmDestructive(
+        this.window,
+        'Could not save layout',
+        `${response.errors.join('\n')}\n\nReloading from disk discards your unsaved edits.`,
+        'Reload from disk',
+        () => this.reload(),
+      );
       return;
     }
 
     this.window.destroy();
     this.options.onSaved();
     showResult(this.options.parentWindow, 'Layout updated', response);
+  }
+
+  private async reload(): Promise<void> {
+    const response = await this.requests.run(() =>
+      this.options.client.readLayout(this.source.layout.name),
+    );
+    if (!response) return;
+    if (!response.ok) {
+      showResult(this.window, 'Could not reload layout', response);
+      return;
+    }
+    this.source = response;
+    this.revert();
   }
 }

@@ -15,7 +15,7 @@ export default defineConfig({
         functions: 80,
         lines: 75,
       },
-      exclude: ['src/**/*.d.ts', 'src/prefs/prefs.ts'],
+      exclude: ['src/**/*.d.ts'],
     },
   },
 });

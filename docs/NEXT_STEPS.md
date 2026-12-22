@@ -7,10 +7,9 @@ last manual GNOME session, and the remaining product decisions.
 
 ## Current State
 
-- `npm run check` passes with 14 test files and 111 tests. Linting, Prettier,
-  TypeScript, tests, and builds complete without AJV warnings.
+- `npm run check` runs Oxlint, Oxfmt, TypeScript, tests, and builds.
 - `npm run package:release` produces a validated extension ZIP containing
-  `extension.js` and `metadata.json` at the root.
+  `extension.js`, `prefs.js`, and `metadata.json` at the root.
 - CI builds and validates release artifacts in addition to running the normal
   checks.
 - The last recorded install had the expected `data_home_t` SELinux context.
@@ -67,7 +66,7 @@ did not install the extension or modify live layouts/windows.
 The release script now packages extension files at the ZIP root and invokes a
 pure validator that checks:
 
-- Required root `extension.js` and `metadata.json` files.
+- Required root `extension.js`, `prefs.js`, and `metadata.json` files.
 - Expected UUID, non-empty name and description, positive integer version, and
   non-empty `shell-version` array.
 - Absence of source, tests, dependencies, build scripts, package manifests, and
@@ -90,9 +89,10 @@ while app metadata is populated, and has an explicit timeout.
 
 Signal and timeout sources are removed after success, timeout, launch failure,
 or cancellation. A shared operation gate rejects reentrant `Apply`/`Setup`
-calls while the nested event loop is waiting. Disabling the extension prevents
-later waits; in the current live test, GNOME serialized the disable request
-until the synchronous D-Bus `Apply` call completed.
+calls while an asynchronous wait is pending. `Apply` now replies through an
+asynchronous D-Bus invocation, without a nested main-context loop. Disabling the
+extension cancels pending waits and prevents later launches. These changes need
+a fresh live GNOME test; the earlier synchronous-path results do not verify them.
 
 Window identity matching is a pure shared function with tests for explicit
 rules, delayed metadata, default `appId`, and spawned process IDs for
@@ -197,8 +197,6 @@ Implementation plan:
    ambiguous matches, minimized/sticky transitions, and preservation of unrelated
    windows. Repeat the relevant cases in a real GNOME session.
 
-Prioritize this work before the preferences UI.
-
 ### Release Tag Validation
 
 The release workflow compares the requested tag exactly with
@@ -207,12 +205,9 @@ prerelease rules, or additional version sources are introduced.
 
 ### Preferences UI
 
-Build a preferences UI only after launch behavior is stable and the remaining
-GNOME checks pass. Define whether it edits layouts, configures defaults, invokes
-setup/apply, or combines those responsibilities before implementation.
-
-Packaging validation must allow legitimate future `prefs.js`, schemas, styles,
-icons, and resources.
+The preferences UI ships in `prefs.js`. Complete the
+[manual preferences checks](INTERACTIVE_SETUP.md#manual-preferences-validation)
+on the target GNOME Shell before release.
 
 ## Useful Commands
 

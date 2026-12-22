@@ -1,7 +1,15 @@
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { assertLayout, LAYOUT_SCHEMA_ID } from '../shared/layout.js';
-import { overviewResult, readLayoutResult } from '../shared/dbus-responses.js';
+import { assertRemapWorkspaces } from '../shared/workspace-names.js';
+import { layoutEnvironment } from '../shared/layout-summary.js';
+import { LAYOUT_SCHEMA_ID } from '../shared/layout.js';
+import {
+  listLayoutsResult,
+  readLayoutResult,
+  readLayoutFailure,
+  statusResult,
+} from '../shared/dbus-responses.js';
 import { applyLayout } from './apply-service.js';
 import { BUS_NAME, DBUS_XML, OBJECT_PATH } from './constants.js';
 import {
@@ -9,29 +17,30 @@ import {
   previewCapture,
   saveCapture,
 } from './capture-service.js';
-import { deleteLayout, listLayouts, readLayout } from './layout-store.js';
+import { layoutAccess } from './layout-file.js';
+import { listLayouts } from './layout-list.js';
+import { deleteLayout, readLayout, updateLayout } from './layout-store.js';
 import { OperationGate } from './operation-gate.js';
 import { layoutsDir } from './paths.js';
-import {
-  operationFailure,
-  result,
-  type OperationResult,
-} from '../shared/result.js';
+import { result, type OperationResult } from '../shared/result.js';
 import { runtimeStatus } from './status-service.js';
 import {
   cancelWindowWaits,
   enableWindowWaits,
   getMonitorCount,
   getWorkspaceCount,
+  getWorkspaceNames,
 } from './shell.js';
 
 export default class WorkspaceLayoutExtension extends Extension {
   private dbusObject: any = null;
   private busOwnerId = 0;
   private operations = new OperationGate();
+  private fileRequests: any;
 
   override enable(): void {
     enableWindowWaits();
+    this.fileRequests = new Gio.Cancellable();
 
     const iface = Gio.DBusExportedObject.wrapJSObject(DBUS_XML, this);
     iface.export(Gio.DBus.session, OBJECT_PATH);
@@ -48,6 +57,7 @@ export default class WorkspaceLayoutExtension extends Extension {
 
   override disable(): void {
     cancelWindowWaits();
+    this.fileRequests.cancel();
 
     if (this.dbusObject !== null) {
       this.dbusObject.unexport();
@@ -62,28 +72,67 @@ export default class WorkspaceLayoutExtension extends Extension {
     console.log('Workspace Layout disabled');
   }
 
-  Apply(name: string): string {
-    return this.runGated(() => applyLayout(name));
+  ApplyAsync([name]: [string], invocation: any): Promise<void> {
+    return this.runGated(invocation, () =>
+      applyLayout(name, undefined, this.fileRequests),
+    );
   }
 
-  Setup(name: string, includeMinimized: boolean): string {
-    return this.runGated(() => captureLayout(name, includeMinimized, false));
+  ApplyCheckedAsync(
+    [name, revision, workspaces, monitors]: [
+      string,
+      string,
+      string[],
+      number[],
+    ],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      applyLayout(
+        name,
+        { revision, environment: { workspaces, monitors } },
+        this.fileRequests,
+      ),
+    );
   }
 
-  SetupForce(name: string, includeMinimized: boolean): string {
-    return this.runGated(() => captureLayout(name, includeMinimized, true));
+  SetupAsync(
+    [name, includeMinimized]: [string, boolean],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      captureLayout(name, includeMinimized, false, this.fileRequests),
+    );
   }
 
-  PreviewSetup(
-    name: string,
-    includeMinimized: boolean,
-    force: boolean,
-  ): string {
-    return this.runRead(() => previewCapture(name, includeMinimized, force));
+  SetupForceAsync(
+    [name, includeMinimized]: [string, boolean],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      captureLayout(name, includeMinimized, true, this.fileRequests),
+    );
   }
 
-  SaveSetup(layout: string, force: boolean): string {
-    return this.runGated(() => saveCapture(layout, force));
+  PreviewSetupAsync(
+    [name, includeMinimized, force]: [string, boolean, boolean],
+    invocation: any,
+  ): Promise<void> {
+    const requests = this.fileRequests;
+    return this.reply(invocation, () =>
+      layoutAccess.read(() =>
+        previewCapture(name, includeMinimized, force, requests),
+      ),
+    );
+  }
+
+  SaveSetupAsync(
+    [layout, force]: [string, boolean],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      saveCapture(layout, force, this.fileRequests),
+    );
   }
 
   Doctor(): string {
@@ -101,57 +150,109 @@ export default class WorkspaceLayoutExtension extends Extension {
     }));
   }
 
-  ReadLayout(name: string): string {
-    return this.runRead(
-      () => {
-        const layout = readLayout(name);
-        assertLayout(layout);
-        return readLayoutResult(layout);
+  ListLayoutsAsync(_parameters: [], invocation: any): Promise<void> {
+    return this.listPage(invocation, null);
+  }
+
+  ListLayoutsAfterAsync([after]: [string], invocation: any): Promise<void> {
+    return this.listPage(invocation, after);
+  }
+
+  private listPage(invocation: any, after: string | null): Promise<void> {
+    return this.reply(
+      invocation,
+      async () => {
+        const page = await listLayouts(
+          layoutEnvironment(runtimeStatus()),
+          this.fileRequests,
+          after,
+        );
+        return listLayoutsResult(page);
       },
-      (error) => readLayoutResult(null, [String(error)]),
+      (error) => listLayoutsResult(undefined, [String(error)]),
     );
   }
 
-  DeleteLayout(name: string): string {
-    return this.runGated(() => {
-      const path = deleteLayout(name);
+  UpdateLayoutAsync(
+    [name, layout, revision, expectedWorkspaces]: [
+      string,
+      string,
+      string,
+      string[],
+    ],
+    invocation: any,
+  ): Promise<void> {
+    const checkDestinations = () => {
+      if (expectedWorkspaces.length > 0) {
+        assertRemapWorkspaces(expectedWorkspaces, getWorkspaceNames());
+      }
+    };
+    return this.runGated(invocation, async () => {
+      checkDestinations();
+      const path = await updateLayout(
+        name,
+        layout,
+        revision,
+        checkDestinations,
+        this.fileRequests,
+      );
+      return result([], [`Updated ${path}`]);
+    });
+  }
+
+  ReadLayoutAsync([name]: [string], invocation: any): Promise<void> {
+    return this.reply(
+      invocation,
+      async () => readLayoutResult(await readLayout(name, this.fileRequests)),
+      (error) => readLayoutFailure([String(error)]),
+    );
+  }
+
+  DeleteLayoutAsync(
+    [name, revision]: [string, string],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, async () => {
+      const path = await deleteLayout(name, revision, this.fileRequests);
       return result([], [`Deleted ${path}`]);
     });
   }
 
-  GetOverview(): string {
+  GetStatus(): string {
     return this.runRead(
-      () => {
-        const status = runtimeStatus();
-        return overviewResult(
-          status,
-          listLayouts({
-            workspaces: status.workspaces.map((workspace) => workspace.name),
-            monitors: status.monitors.map((monitor) => monitor.index),
-          }),
-        );
-      },
-      (error) => overviewResult(null, [], [String(error)]),
+      () => statusResult(runtimeStatus()),
+      (error) => statusResult(null, [String(error)]),
     );
   }
 
   private runGated(
-    factory: () => OperationResult,
-    fallback: (error: unknown) => OperationResult = operationFailure,
-  ): string {
-    return this.respond(() => this.operations.run(factory), fallback);
+    invocation: any,
+    factory: () => Promise<OperationResult>,
+  ): Promise<void> {
+    return this.reply(invocation, () => this.operations.run(factory));
+  }
+
+  private async reply(
+    invocation: any,
+    operation: () => Promise<OperationResult>,
+    fallback: (error: unknown) => OperationResult = (error) =>
+      result([String(error)], []),
+  ): Promise<void> {
+    let response: OperationResult;
+    try {
+      response = await operation();
+    } catch (error) {
+      response = fallback(error);
+    }
+    invocation.return_value(
+      new GLib.Variant('(s)', [JSON.stringify(response)]),
+    );
   }
 
   private runRead(
     factory: () => OperationResult,
-    fallback: (error: unknown) => OperationResult = operationFailure,
-  ): string {
-    return this.respond(factory, fallback);
-  }
-
-  private respond(
-    factory: () => OperationResult,
-    fallback: (error: unknown) => OperationResult,
+    fallback: (error: unknown) => OperationResult = (error) =>
+      result([String(error)], []),
   ): string {
     try {
       return JSON.stringify(factory());
