@@ -120,9 +120,9 @@ export type LayoutFile = {
   name: string;
   sticky?: LayoutWindow[];
   /**
-   * Keys are configured GNOME workspace names. Layouts captured before
-   * configured-name support can still use the legacy `Workspace N` fallback
-   * names; both forms are accepted when applying a layout.
+   * A unique configured GNOME workspace name wins. Only when no configured
+   * name matches does a legacy `Workspace N` key select the one-based index.
+   * Duplicate exact matches are ambiguous and cannot be applied.
    */
   workspaces: Record<string, WorkspaceLayout>;
 };

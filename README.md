@@ -242,12 +242,18 @@ neither an app ID nor a usable command continue to be skipped by capture.
 - Existing windows are not reused, moved, closed, or minimized.
 - Window detection is asynchronous: it listens for new-window events before
   launch, retries incomplete metadata, and performs a final scan at timeout
-  with a 150 ms grace period. Disabling the extension cancels outstanding waits.
-- Workspaces are referenced by their existing GNOME names.
+  with a 150 ms grace period for missed signals. Closed candidates are removed
+  immediately. Disabling the extension cancels outstanding waits.
+- Capture uses configured GNOME workspace names and requires unique names.
+  Apply and the preferences window check for an exact name first. For older
+  layouts, `Workspace 2` still addresses the second workspace if no workspace
+  has that exact name. A duplicate exact match is ambiguous. Rename the
+  duplicates before remapping or applying the affected windows.
 - Layout names are 1 to 64 Unicode code points and at most 250 UTF-8 bytes. They cannot start or end with whitespace, be `.` or `..`, or contain path separators or control characters.
-- Layouts captured by older versions may use the fallback names `Workspace 1`,
-  `Workspace 2`, and so on. `apply` still accepts those names.
-- Missing workspaces or monitors are reported as errors, but the rest of the layout continues.
+- Apply skips windows whose workspace or monitor is missing at the start, even
+  if the destination becomes available later. If a destination disappears while
+  an app starts, its new window stays where the app opened it. Apply reports
+  the problem and continues with the remaining entries.
 - Sticky windows are applied after workspace-specific windows and use the same entry format.
 - Window matching defaults to `appId`/`wmClass`; titles are captured as information but not used by default.
 - Captured windows without an application ID or a usable launch command are skipped.

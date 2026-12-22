@@ -28,7 +28,7 @@
     "workspaces": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/nonBlankText" },
-      "description": "Keys are configured GNOME workspace names. Layouts captured before configured-name support can still use the legacy Workspace 1, Workspace 2, ... fallback names; both forms are accepted.",
+      "description": "A unique configured GNOME workspace name takes precedence. Only when no configured name matches does a legacy Workspace N key select the one-based index. Duplicate exact matches are ambiguous and cannot be applied.",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,

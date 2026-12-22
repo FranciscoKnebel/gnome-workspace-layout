@@ -1,3 +1,4 @@
+import { findWorkspaceIndex } from '../src/shared/workspace-names.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -641,3 +642,20 @@ describe('captured launch contract schema parity', () => {
     });
   }
 });
+
+it.each([
+  { names: ['Dev', 'Workspace 1'], index: 1 },
+  { names: ['Dev', 'Chat'], index: 0 },
+  { names: ['Workspace 1', 'Workspace 1'], index: null },
+])(
+  'validates a legacy key independently of the current workspaces $names',
+  ({ names, index }) => {
+    const layout = {
+      name: 'saved',
+      workspaces: { 'Workspace 1': singleWindow },
+    };
+    expect(validateSchema(layout)).toBe(true);
+    expect(validateLayout(layout).errors).toEqual([]);
+    expect(findWorkspaceIndex(names, 'Workspace 1')).toBe(index);
+  },
+);

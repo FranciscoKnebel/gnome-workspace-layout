@@ -1,112 +1,151 @@
-export type WindowDetection<T> = {
+export type WindowDetection<T extends object> = {
   getExistingWindows: () => T[];
   getWindows: () => T[];
   key: (window: T) => string;
   matches: (window: T, pid: number | undefined) => boolean;
   subscribe: (created: (window: T) => void) => () => void;
+  onClosed: (window: T, closed: () => void) => () => void;
   schedule: (ms: number, callback: () => void) => () => void;
   registerCancel: (cancel: () => void) => () => void;
-  launch: () => { pid?: number };
+  launch: () => number | undefined;
+  onReady?: (window: T) => void;
   timeoutMs: number;
 };
 
-// The environment owns signals/timers; matching and lifecycle are testable here.
-export function detectLaunchedWindow<T>(
+const METADATA_RETRY_MS = 50;
+const MISSED_SIGNAL_GRACE_MS = 150;
+
+export async function detectLaunchedWindow<T extends object>(
   options: WindowDetection<T>,
 ): Promise<T | null> {
-  return new Promise((resolve, reject) => {
-    const before = new Set(options.getExistingWindows().map(options.key));
-    const candidates = new Set<T>();
-    const cleanup: Array<() => void> = [];
-    let finished = false;
-    let deadlineReached = false;
-    let launched = false;
-    let pid: number | undefined;
-    let cancelRetry: (() => void) | undefined;
+  const before = new Set(options.getExistingWindows().map(options.key));
+  const candidates = new Map<T, () => void>();
+  const closed = new WeakSet<T>();
+  const ready = new Set<T>();
+  const cleanup: Array<() => void> = [];
+  let cancelRetry: (() => void) | undefined;
+  let launched = false;
+  let pid: number | undefined;
+  let wake: (() => void) | undefined;
+  let failure: unknown;
+  let expired = false;
+  let grace: Set<T> | undefined;
 
-    const finish = (window: T | null, error?: unknown): void => {
-      if (finished) return;
-      finished = true;
-      cancelRetry?.();
-      for (const cancel of cleanup.reverse()) cancel();
-      if (error !== undefined) reject(error);
-      else resolve(window);
-    };
+  function fail(error: unknown) {
+    failure = error ?? new Error('Window wait failed.');
+    wake?.();
+  }
 
-    const check = (): void => {
-      if (!launched || finished) return;
-      try {
-        for (const window of candidates) {
-          if (
-            !before.has(options.key(window)) &&
-            options.matches(window, pid)
-          ) {
-            finish(window);
-            return;
-          }
-        }
-      } catch (error) {
-        finish(null, error);
-      }
-    };
-
-    const retry = (): void => {
-      check();
-      if (!finished) cancelRetry = options.schedule(50, retry);
-    };
-
-    try {
-      cleanup.push(
-        options.subscribe((window) => {
-          if (deadlineReached) return;
-          candidates.add(window);
-          check();
-        }),
-      );
-      cleanup.push(
-        options.registerCancel(() =>
-          finish(
-            null,
-            new Error(
-              'Window wait cancelled because the extension is disabled',
-            ),
-          ),
-        ),
-      );
-      cleanup.push(
-        options.schedule(options.timeoutMs, () => {
-          try {
-            deadlineReached = true;
-            check();
-            if (finished) return;
-            // Only new windows missed by the signal get extra time for metadata.
-            const known = new Set(candidates);
-            candidates.clear();
-            for (const window of options.getWindows()) {
-              if (!known.has(window) && !before.has(options.key(window))) {
-                candidates.add(window);
-              }
-            }
-            if (candidates.size === 0) return finish(null);
-            check();
-            if (!finished) {
-              cleanup.push(
-                options.schedule(150, () => {
-                  check();
-                  finish(null);
-                }),
-              );
-            }
-          } catch (error) {
-            finish(null, error);
-          }
-        }),
-      );
-      pid = options.launch().pid;
-      launched = true;
-      retry();
-    } catch (error) {
-      finish(null, error);
+  function inspect(window: T) {
+    if (launched && options.matches(window, pid)) {
+      ready.add(window);
+      wake?.();
     }
-  });
+  }
+
+  function observe(window: T): boolean {
+    try {
+      if (
+        closed.has(window) ||
+        candidates.has(window) ||
+        before.has(options.key(window))
+      )
+        return false;
+      const disconnect = options.onClosed(window, () => {
+        candidates.delete(window);
+        ready.delete(window);
+        grace?.delete(window);
+        closed.add(window);
+        disconnect();
+      });
+      candidates.set(window, disconnect);
+      inspect(window);
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
+    }
+  }
+
+  function retry() {
+    try {
+      for (const window of grace ?? candidates.keys()) inspect(window);
+      cancelRetry = options.schedule(METADATA_RETRY_MS, retry);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function expire() {
+    expired = true;
+    wake?.();
+  }
+
+  function scanAtTimeout() {
+    try {
+      // Only a window missed by the signal needs a fresh metadata grace period.
+      // First recheck known candidates without extending their deadline.
+      for (const window of candidates.keys()) inspect(window);
+      const missed = new Set<T>();
+      for (const window of options.getWindows()) {
+        if (observe(window)) missed.add(window);
+      }
+      grace = missed;
+      if (!missed.size) return expire();
+      cleanup.push(
+        options.schedule(MISSED_SIGNAL_GRACE_MS, () => {
+          try {
+            for (const window of missed) inspect(window);
+            expire();
+          } catch (error) {
+            fail(error);
+          }
+        }),
+      );
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  try {
+    cleanup.push(
+      options.subscribe((window) => {
+        if (!grace) observe(window);
+      }),
+    );
+    cleanup.push(
+      options.registerCancel(() =>
+        fail(
+          new Error('Window wait cancelled because the extension is disabled'),
+        ),
+      ),
+    );
+    cleanup.push(options.schedule(options.timeoutMs, scanAtTimeout));
+    cancelRetry = options.schedule(METADATA_RETRY_MS, retry);
+    pid = options.launch();
+    launched = true;
+    // The launch itself can emit window-created before the PID is known.
+    for (const window of candidates.keys()) inspect(window);
+
+    for (;;) {
+      // A signal only wakes the wait. The window may disappear before the
+      // continuation, so check its identity and readiness again before placement.
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+        if (failure !== undefined || expired || ready.size) resolve();
+      });
+      if (failure !== undefined) throw failure;
+      for (const window of ready) {
+        ready.delete(window);
+        if (!candidates.has(window) || !options.matches(window, pid)) continue;
+        options.onReady?.(window);
+        return window;
+      }
+      if (expired) return null;
+    }
+  } finally {
+    cancelRetry?.();
+    for (const cancel of cleanup.reverse()) cancel();
+    for (const disconnect of candidates.values()) disconnect();
+  }
 }

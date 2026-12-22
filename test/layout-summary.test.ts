@@ -73,7 +73,7 @@ describe('summarizeLayout', () => {
       {
         name: 'antigo',
         workspaces: {
-          'Workspace 3': {
+          'Old team': {
             windows: [{ command: 'editor', monitor: 2, position: 'left' }],
           },
           Dev: {
@@ -85,8 +85,51 @@ describe('summarizeLayout', () => {
     );
 
     expect(summary.valid).toBe(true);
-    expect(summary.missingWorkspaces).toEqual(['Workspace 3']);
+    expect(summary.missingWorkspaces).toEqual(['Old team']);
     expect(summary.missingMonitors).toEqual([2]);
+  });
+
+  it('resolves legacy workspace keys exactly as apply does', () => {
+    const summary = summarizeLayout(
+      {
+        name: 'old',
+        workspaces: {
+          'Workspace 2': { windows: [] },
+          'Workspace 3': { windows: [] },
+        },
+      },
+      environment,
+    );
+    expect(summary.missingWorkspaces).toEqual(['Workspace 3']);
+  });
+
+  it('rejects files that would redirect edits to another layout', () => {
+    const summary = summarizeLayout(
+      { name: 'B', workspaces: { Dev: { windows: [] } } },
+      environment,
+      { name: 'A', path: '/layouts/A.json' },
+    );
+    expect(summary.name).toBe('A');
+    expect(summary.valid).toBe(false);
+    expect(summary.errors).toEqual(['Layout name must match the file name: A']);
+  });
+
+  it('reports invalid workspace text without sending lossy names to native widgets', () => {
+    const summary = summarizeLayout(
+      {
+        name: 'bad',
+        workspaces: {
+          Dev: { windows: [] },
+          ['\ud800']: { windows: [] },
+          ['A\0B']: { windows: [] },
+        },
+      },
+      environment,
+    );
+    expect(summary.valid).toBe(false);
+    expect(summary.errors.join(' ')).toContain('unpaired surrogates');
+    expect(summary.workspaces).toEqual(['Dev']);
+    expect(summary.missingWorkspaces).toEqual([]);
   });
 
   it('keeps invalid layouts visible with validation errors', () => {

@@ -11,7 +11,7 @@ function harness() {
   let cancel = () => {};
   const disconnect = vi.fn();
   const unregister = vi.fn();
-  const launch = vi.fn(() => ({ pid: 42 }));
+  const launch = vi.fn(() => 42);
   const wait = () =>
     detectLaunchedWindow({
       getExistingWindows: () => [...windows, ...hidden],
@@ -22,6 +22,7 @@ function harness() {
         created = callback;
         return disconnect;
       },
+      onClosed: () => () => {},
       registerCancel: (callback) => {
         cancel = callback;
         return unregister;
@@ -70,7 +71,7 @@ describe('asynchronous window detection', () => {
     const target = { id: 'new', ready: true, pid: 42 };
     h.launch.mockImplementation(() => {
       h.emit(target);
-      return { pid: 42 };
+      return 42;
     });
     expect(await h.wait()).toBe(target);
     expect(vi.getTimerCount()).toBe(0);
@@ -122,6 +123,20 @@ describe('asynchronous window detection', () => {
     h.emit({ id: 'late', ready: true, pid: 42 });
     await vi.advanceTimersByTimeAsync(150);
     expect(await pending).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('retries a missed window that briefly loses readiness before confirmation', async () => {
+    const h = harness();
+    const pending = h.wait();
+    const missed = { id: 'missed', ready: true, pid: 42 };
+    h.windows.push(missed);
+    vi.advanceTimersByTime(1000);
+    missed.ready = false;
+    await Promise.resolve();
+    missed.ready = true;
+    await vi.advanceTimersByTimeAsync(150);
+    expect(await pending).toBe(missed);
     expect(vi.getTimerCount()).toBe(0);
   });
 

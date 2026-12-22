@@ -1,3 +1,4 @@
+import { assertRemapWorkspaces } from '../../shared/workspace-names.js';
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import { remapLayoutWorkspaces } from '../../shared/layout-transform.js';
@@ -123,6 +124,23 @@ export class RemapDialog {
       }
 
       mapping.set(entry.source, this.workspaceNames[selected - 1]);
+    }
+
+    const overview = this.options.client.getOverview();
+    if (!overview.ok || !overview.status) {
+      this.showError(
+        overview.errors.join('\n') || 'Cannot verify current workspaces.',
+      );
+      return;
+    }
+    try {
+      assertRemapWorkspaces(
+        this.workspaceNames,
+        overview.status.workspaces.map((workspace) => workspace.name),
+      );
+    } catch (error) {
+      this.showError(String(error));
+      return;
     }
 
     this.setBusy(true);
