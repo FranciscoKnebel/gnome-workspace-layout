@@ -99,7 +99,7 @@ describe('applying a named layout', () => {
       get_active_workspace: () => ({ index: () => 0 }),
     });
     const missing = { appId: 'missing.desktop', monitor: 0, position: 'full' };
-    const sticky = Array(18_000).fill(missing);
+    const sticky = Array.from({ length: 18_000 }, () => ({ ...missing }));
     readLayout.mockReturnValue({
       layout: { name: 'test', workspaces: {}, sticky },
       revision: 'initial',

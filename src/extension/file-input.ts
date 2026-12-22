@@ -90,19 +90,21 @@ export function assertFileCurrent(
   );
 }
 
+function regularFileIdentity(file: any) {
+  return fileIdentity(
+    file.query_info(
+      'standard::type,id::file',
+      Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+      null,
+    ),
+    'layout',
+  );
+}
+
 // An original can grow past the layout read limit during rollback. Check
 // the directory entries themselves without following links or reading bytes.
 export function assertSameRegularFile(original: any, restored: any): void {
-  const identity = (file: any) =>
-    fileIdentity(
-      file.query_info(
-        'standard::type,id::file',
-        Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
-        null,
-      ),
-      'layout',
-    );
-  if (identity(original) !== identity(restored))
+  if (regularFileIdentity(original) !== regularFileIdentity(restored))
     throw new Error(
       'The restored path no longer points to the original layout.',
     );

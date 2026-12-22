@@ -244,8 +244,9 @@ function isDevelopmentOnly(file: string): boolean {
     basename.endsWith('.ts') ||
     /^tsconfig(?:\.|$)/.test(basename) ||
     /^package(?:-lock)?\.json$/.test(basename) ||
-    /^(?:eslint|vitest)\.config\./.test(basename) ||
-    /^\.prettier/.test(basename)
+    /^(?:eslint|oxlint|oxfmt|vitest)\./.test(basename) ||
+    basename.startsWith('.prettier') ||
+    /^\.ox(?:lint|fmt)rc\.json$/.test(basename)
   );
 }
 

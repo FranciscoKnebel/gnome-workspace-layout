@@ -61,7 +61,7 @@ describe('layout file identity and concurrency', () => {
       { length: LAYOUT_PAGE_SIZE * 2 + 1 },
       (_, index) => 'Layout' + String(index).padStart(3, '0'),
     );
-    for (const name of [...names].reverse()) {
+    for (const name of names.toReversed()) {
       putFile(
         name + '.json',
         new TextEncoder().encode(JSON.stringify({ ...original, name })),

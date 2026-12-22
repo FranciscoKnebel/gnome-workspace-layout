@@ -230,7 +230,7 @@ async function checkLayoutPages() {
   browser.refresh = (...args) => (loading = refresh(...args));
   async function navigate(label) {
     const button = browser.layoutsPage.actionButtons.find(
-      (button) => button.get_label() === label,
+      (candidate) => candidate.get_label() === label,
     );
     check(button?.get_sensitive(), 'Missing page button ' + label);
     button.emit('clicked');

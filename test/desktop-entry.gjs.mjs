@@ -18,6 +18,10 @@ function fifo(path) {
   ).wait_check(null);
 }
 
+function lookup(id) {
+  return launchCommandForApp(id + '.desktop', new Gio.Cancellable());
+}
+
 export async function checkDesktopEntries(isolated) {
   const directory = userPaths().dataDir + '/applications';
   check(
@@ -26,8 +30,6 @@ export async function checkDesktopEntries(isolated) {
   );
   GLib.mkdir_with_parents(directory, 0o700);
   const path = (id) => directory + '/' + id + '.desktop';
-  const lookup = (id) =>
-    launchCommandForApp(id + '.desktop', new Gio.Cancellable());
   const entry =
     '[Desktop Entry]\nActions=new-window;\n[Desktop Action new-window]\nExec=sample --new-window %U\n';
   GLib.file_set_contents(path('sample'), entry.padEnd(MAX_DESKTOP_BYTES, ' '));

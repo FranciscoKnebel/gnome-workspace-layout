@@ -45,7 +45,9 @@ describe('application plan', () => {
       {
         name: 'Example',
         workspaces: {
-          [missing]: { windows: Array(2050).fill(window) },
+          [missing]: {
+            windows: Array.from({ length: 2050 }, () => ({ ...window })),
+          },
           [available]: { windows: [window] },
         },
         sticky: [window],

@@ -182,12 +182,12 @@ export default class WorkspaceLayoutExtension extends Extension {
     ],
     invocation: any,
   ): Promise<void> {
+    const checkDestinations = () => {
+      if (expectedWorkspaces.length > 0) {
+        assertRemapWorkspaces(expectedWorkspaces, getWorkspaceNames());
+      }
+    };
     return this.runGated(invocation, async () => {
-      const checkDestinations = () => {
-        if (expectedWorkspaces.length > 0) {
-          assertRemapWorkspaces(expectedWorkspaces, getWorkspaceNames());
-        }
-      };
       checkDestinations();
       const path = await updateLayout(
         name,

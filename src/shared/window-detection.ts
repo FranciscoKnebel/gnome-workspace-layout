@@ -145,7 +145,7 @@ export async function detectLaunchedWindow<T extends object>(
     }
   } finally {
     cancelRetry?.();
-    for (const cancel of cleanup.reverse()) cancel();
+    for (let i = cleanup.length - 1; i >= 0; i--) cleanup[i]();
     for (const disconnect of candidates.values()) disconnect();
   }
 }

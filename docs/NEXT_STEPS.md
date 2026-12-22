@@ -7,7 +7,7 @@ last manual GNOME session, and the remaining product decisions.
 
 ## Current State
 
-- `npm run check` runs linting, Prettier, TypeScript, tests, and builds.
+- `npm run check` runs Oxlint, Oxfmt, TypeScript, tests, and builds.
 - `npm run package:release` produces a validated extension ZIP containing
   `extension.js`, `prefs.js`, and `metadata.json` at the root.
 - CI builds and validates release artifacts in addition to running the normal

@@ -35,6 +35,25 @@ describe('extension release validation', () => {
     ]);
   });
 
+  it.each([
+    '.oxlintrc.json',
+    '.oxfmtrc.json',
+    'tools/.oxlintrc.json',
+    'tools/.oxfmtrc.json',
+    'eslint.config.js',
+    '.prettierrc.json',
+  ])('rejects the development configuration %s', (path) => {
+    expect(
+      validateExtensionRelease(
+        ['extension.js', 'prefs.js', 'metadata.json', path],
+        validMetadata,
+        expectedUuid,
+      ).errors,
+    ).toEqual([
+      `Development-only file is not allowed in the extension ZIP: ${path}`,
+    ]);
+  });
+
   it('rejects development-only content', () => {
     expect(
       validateExtensionRelease(
@@ -179,7 +198,7 @@ it.each(['extension.js/', 'extension.js/asset', 'extension.js/icons/a.svg'])(
   'rejects a directory colliding with a file regardless of entry order for %s',
   (file) => {
     const files = ['extension.js', 'prefs.js', 'metadata.json', file];
-    for (const order of [files, [...files].reverse()]) {
+    for (const order of [files, files.toReversed()]) {
       expect(
         validateExtensionRelease(order, validMetadata, expectedUuid).errors,
       ).toContain(`ZIP entry conflicts with a file: ${file}`);

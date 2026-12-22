@@ -483,9 +483,9 @@ describe('editor hit testing', () => {
     'keeps small handle targets distinct on a %i pixel display',
     (width) => {
       const scale = (560 - 32) / width;
-      const rect = { x: 100, y: 100, width: 40, height: 40 };
+      const small = { x: 100, y: 100, width: 40, height: 40 };
       const hit = (x: number, y: number) =>
-        hitEditorHandle(rect, { x: 100 + x, y: 100 + y }, 8 / scale);
+        hitEditorHandle(small, { x: 100 + x, y: 100 + y }, 8 / scale);
       expect(hit(20, 20)).toBeNull();
       expect(hit(20, 0)).toBe('n');
       expect(hit(40, 40)).toBe('se');
@@ -622,7 +622,7 @@ describe('window display name', () => {
   );
   it('keeps repeated workspace labels short and leaves the original name untouched', () => {
     const name = 'W'.repeat(92) + '🪟'.repeat(1000);
-    const layout: LayoutFile = {
+    const longNameLayout: LayoutFile = {
       name: 'Test',
       workspaces: {
         [name]: {
@@ -630,9 +630,9 @@ describe('window display name', () => {
         },
       },
     };
-    const [target] = editorTargets(layout);
+    const [target] = editorTargets(longNameLayout);
     expect(target.workspaceLabel).toBe('W'.repeat(92) + '...');
-    expect(Object.keys(layout.workspaces)).toEqual([name]);
+    expect(Object.keys(longNameLayout.workspaces)).toEqual([name]);
   });
   it('displays the first usable candidate on one line', () => {
     expect(

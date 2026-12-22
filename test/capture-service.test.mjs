@@ -55,7 +55,9 @@ describe('captureLayout', () => {
 
   it('rejects a capture that amplifies one large desktop command across many windows', async () => {
     layoutExists.mockReturnValue(true);
-    getWindows.mockReturnValue(Array(1024).fill({ sticky: true }));
+    getWindows.mockReturnValue(
+      Array.from({ length: 1024 }, () => ({ sticky: true })),
+    );
     capturedWindowDetails.mockReturnValue({
       appId: 'sample.desktop',
       title: 'sample',

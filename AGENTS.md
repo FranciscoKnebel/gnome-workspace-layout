@@ -19,7 +19,7 @@ Run this before reporting completion for code changes:
 npm run check
 ```
 
-This includes linting, Prettier checks, TypeScript type checks, Vitest tests, and build output generation.
+This includes Oxlint and Oxfmt checks, TypeScript type checks, Vitest tests, and build output generation.
 
 For documentation-only changes, run at least:
 

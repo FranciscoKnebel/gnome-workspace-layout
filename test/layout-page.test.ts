@@ -23,7 +23,7 @@ describe('layout page selection', () => {
     const first = page(names);
     expect(first.names).toHaveLength(LAYOUT_PAGE_SIZE);
     expect(first.nextAfter).toBe(decomposed);
-    expect(page(names.reverse(), first.nextAfter)).toEqual({
+    expect(page(names.toReversed(), first.nextAfter)).toEqual({
       names: [composed],
       nextAfter: null,
     });

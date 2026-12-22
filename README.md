@@ -351,7 +351,8 @@ Useful scripts:
 
 - `npm run build`: compile CLI and extension into `bin/` and `dist/`.
 - `npm run test`: run pure TypeScript tests.
-- `npm run lint`: run ESLint and Prettier checks.
+- `npm run lint` runs Oxlint.
+- `npm run format:check` checks formatting with Oxfmt.
 - `npm run install:local`: build and install extension, CLI, and schema under the current user.
 
 ## License

@@ -332,7 +332,7 @@ describe('layout schema parity', () => {
               '界'.repeat(cjk) +
               '🪟'.repeat(length - ascii - latin - cjk);
             const valid = Buffer.byteLength(name + '.json') <= 255;
-            for (const candidate of [name, [...name].reverse().join('')]) {
+            for (const candidate of [name, [...name].toReversed().join('')]) {
               const layout = {
                 name: candidate,
                 workspaces: { Dev: { windows: [] } },
@@ -365,18 +365,17 @@ describe('layout schema parity', () => {
         name: 'sample',
         workspaces: { Dev: { windows: [entry] } },
       };
+      const withSticky = (window: object) => ({ ...layout, sticky: [window] });
       const texts = [
         { ...layout, name: text },
         { ...layout, $schema: text },
         { ...layout, workspaces: { [text]: { windows: [entry] } } },
-        ...['appId', 'command', 'label', 'title'].map((field) => ({
-          ...layout,
-          sticky: [{ ...entry, [field]: text }],
-        })),
-        ...['appId', 'wmClass', 'title'].map((field) => ({
-          ...layout,
-          sticky: [{ ...entry, match: { [field]: text } }],
-        })),
+        ...['appId', 'command', 'label', 'title'].map((field) =>
+          withSticky({ ...entry, [field]: text }),
+        ),
+        ...['appId', 'wmClass', 'title'].map((field) =>
+          withSticky({ ...entry, match: { [field]: text } }),
+        ),
       ];
       for (const input of texts) {
         const serialized = JSON.stringify(input);

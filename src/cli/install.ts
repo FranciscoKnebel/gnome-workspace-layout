@@ -110,7 +110,8 @@ function publish(staged: StagedFile[]): void {
     }
   } catch (error) {
     const failures: unknown[] = [error];
-    for (const item of installed.reverse()) {
+    for (let i = installed.length - 1; i >= 0; i--) {
+      const item = installed[i];
       try {
         if (item.backup) renameSync(item.backup, item.target);
         else rmSync(item.target);
