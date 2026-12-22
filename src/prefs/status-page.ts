@@ -88,6 +88,7 @@ export class StatusPage {
     connectionRow.add_suffix(this.refreshButton);
 
     const fallbackPaths = workspaceLayoutPaths(
+      GLib.get_home_dir(),
       GLib.get_user_config_dir(),
       GLib.get_user_data_dir(),
     );

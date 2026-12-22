@@ -1,5 +1,6 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
+import { callExtension } from '../src/cli/extension-client.js';
 import { configureSetup } from '../src/cli/configure-setup.js';
 import { buildLaunchCommand } from '../src/shared/launch-command.js';
 
@@ -60,4 +61,42 @@ describe('setup wizard D-Bus transport', () => {
       },
     ]);
   });
+});
+
+describe('CLI transport limits', () => {
+  it('reports a preview exceeding the response buffer before showing the wizard', () => {
+    spawnSync.mockReset().mockReturnValueOnce({
+      error: Object.assign(new Error('spawnSync gdbus ENOBUFS'), {
+        code: 'ENOBUFS',
+      }),
+    });
+    expect(() => callExtension('PreviewSetup', [])).toThrow('16 MiB');
+    expect(spawnSync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('untrusted wizard replies', () => {
+  it.each([
+    { ok: true },
+    { ok: true, errors: [], messages: [false] },
+    { ok: true, errors: ['incomplete'], messages: [] },
+  ])(
+    'rejects malformed results before displaying a prompt %j',
+    async (value) => {
+      spawnSync.mockReset().mockReturnValueOnce({
+        status: 0,
+        stdout: `('${JSON.stringify(value)}',)`,
+      });
+      const input = Object.assign(new PassThrough(), { isTTY: true });
+      const output = Object.assign(new PassThrough(), { isTTY: true });
+      input.end('all\ny\n');
+      await expect(
+        configureSetup(
+          { name: 'A', configure: true, includeMinimized: false, force: true },
+          { input, output },
+        ),
+      ).rejects.toThrow('invalid operation result');
+      expect(spawnSync).toHaveBeenCalledTimes(1);
+    },
+  );
 });

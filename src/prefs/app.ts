@@ -301,6 +301,7 @@ export class WorkspaceLayoutApp {
 
   private openLayoutsFolder(): void {
     const fallbackPaths = workspaceLayoutPaths(
+      GLib.get_home_dir(),
       GLib.get_user_config_dir(),
       GLib.get_user_data_dir(),
     );

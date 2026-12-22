@@ -1,4 +1,4 @@
-import { isRecord } from './objects.js';
+import { isRecord, isStringArray } from './objects.js';
 
 export type OperationResult = {
   ok: boolean;
@@ -22,10 +22,8 @@ export function isOperationResult(
 ): value is Record<string, unknown> & OperationResult {
   return (
     isRecord(value) &&
-    typeof value.ok === 'boolean' &&
-    Array.isArray(value.errors) &&
-    value.errors.every((error) => typeof error === 'string') &&
-    Array.isArray(value.messages) &&
-    value.messages.every((message) => typeof message === 'string')
+    isStringArray(value.errors) &&
+    isStringArray(value.messages) &&
+    value.ok === (value.errors.length === 0)
   );
 }

@@ -34,6 +34,14 @@ gnome-extensions enable workspace-layout@franciscoknebel.com
 
 Make sure `~/.local/bin` is in your `PATH`.
 
+To update, run `npm run install:local` from the source checkout. The installer
+checks the entire build and all destinations first. If replacing a file fails,
+it rolls back changes to the installation. The standalone CLI
+does not include the extension build. The CLI, extension and preferences use
+absolute `XDG_CONFIG_HOME` and `XDG_DATA_HOME` paths for layouts and application
+data. For each unset, empty or relative path they use the corresponding default
+under your home directory, as shown below.
+
 ## Usage
 
 ### Preferences window
@@ -97,6 +105,10 @@ Ctrl+C, EOF before confirmation, or a capture error leaves layout files unchange
 Empty and invalid selections cannot be saved. The wizard requires an interactive
 terminal on both stdin and stdout; omit `--configure` for scripts and pipes.
 Without the flag, capture remains non-interactive.
+
+The wizard checks the encoded selection before asking for confirmation.
+If it exceeds the 131,071-byte limit for a single CLI argument, select fewer
+windows or use Capture in Preferences to save the complete selection.
 
 See [interactive setup](docs/INTERACTIVE_SETUP.md) for the capture/save protocol
 and manual validation steps.

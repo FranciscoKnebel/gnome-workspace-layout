@@ -2,6 +2,7 @@ import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LayoutFile } from '../src/shared/layout.js';
 import type * as ExtensionClient from '../src/cli/extension-client.js';
+import { printResult } from '../src/cli/output.js';
 import { configureSetup } from '../src/cli/configure-setup.js';
 
 const { callExtension } = vi.hoisted(() => ({ callExtension: vi.fn() }));
@@ -66,6 +67,31 @@ describe('configureSetup', () => {
       });
   });
 
+  it('prints capture failures with control characters in a title as plain terminal text', async () => {
+    const title = 'Build\r\n\x1b[31mAlert\x07\u2028Done';
+    callExtension.mockReset().mockReturnValue({
+      ok: false,
+      errors: [`Skipped window: ${title}`],
+      messages: [`Preview: ${title}`],
+    });
+    const response = await configureSetup(options, terminal(''));
+    const previousCode = process.exitCode;
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stdout = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      printResult(response);
+      expect(stderr).toHaveBeenCalledWith(
+        'Skipped window: Build [31mAlert Done',
+      );
+      expect(stdout).toHaveBeenCalledWith('Preview: Build [31mAlert Done');
+      expect(process.exitCode).toBe(1);
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+      process.exitCode = previousCode;
+    }
+  });
+
   it('previews windows, selects a subset, and saves only after confirmation', async () => {
     const io = terminal('2,3\ny\n');
 
@@ -92,6 +118,39 @@ describe('configureSetup', () => {
     expect(io.text()).toContain('sticky');
     expect(io.text()).toContain('Save this layout?');
   });
+
+  it.each(['x'.repeat(2048), '界'.repeat(1024), '"'.repeat(1024)])(
+    'allows revising an oversized selection before prompting for confirmation, case %#',
+    async (title) => {
+      const windows = Array.from({ length: 32 }, () => ({
+        command: 'term',
+        label: title,
+        title,
+        monitor: 0,
+        position: 'left',
+      }));
+      const large = { name: options.name, workspaces: { Code: { windows } } };
+      callExtension
+        .mockReset()
+        .mockReturnValueOnce({
+          ok: true,
+          errors: [],
+          messages: [],
+          layout: large,
+        })
+        .mockReturnValueOnce({ ok: true, errors: [], messages: [] });
+      const io = terminal('all\n1\ny\n');
+      expect((await configureSetup(options, io)).ok).toBe(true);
+      expect(io.text()).toContain('131071 bytes');
+      expect(io.text().match(/Save this layout[?]/g)).toHaveLength(1);
+      expect(callExtension).toHaveBeenCalledTimes(2);
+      const [method, args] = callExtension.mock.calls[1];
+      expect(method).toBe('SaveSetup');
+      expect(JSON.parse(JSON.parse(args[0])).workspaces.Code.windows).toEqual([
+        windows[0],
+      ]);
+    },
+  );
 
   it('allows revising the selection before saving', async () => {
     const io = terminal('all\nedit\n3\nyes\n');
