@@ -1,9 +1,9 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import type { LayoutSummary } from '../shared/layout-summary.js';
-import { workspaceLayoutPaths } from '../shared/paths.js';
-import type { RuntimeStatus } from '../shared/status.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
+import { workspaceLayoutPaths } from '../../shared/paths.js';
+import type { RuntimeStatus } from '../../shared/status.js';
 import { CapturePage } from './capture-page.js';
 import { APPLY_TIMEOUT_MS, ExtensionClient } from './client.js';
 import { EditorWindow } from './editor-window.js';

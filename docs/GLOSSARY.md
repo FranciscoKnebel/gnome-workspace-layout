@@ -29,16 +29,22 @@ missing monitors, file path, and modification time.
 
 ## Visual Editor
 
-The window opened from a layout's Edit action. It draws monitor-relative window
-rectangles and edits their `position` and `monitor` fields. Dragging, resizing,
+The window opened from a layout's Edit action. Its canvas shows the selected
+monitor's windows from the current page of up to 50 entries. All pages share a
+draft of the layout. The editor changes `position` and `monitor`. Dragging, resizing,
 presets, and percentage entries all produce values already supported by the
-layout format. It does not move live windows.
+layout format. A drag with no change in displayed pixels preserves a preset
+for use at other resolutions. Partially visible rectangles can move back into
+view gradually without extending farther outside the monitor. The editor does
+not move live windows.
 
 ## Editor Handle
 
 One of the eight drag points shown around the selected rectangle in the visual
-editor. Corner and edge handles resize the window while keeping it inside the
-monitor.
+editor. Each dragged edge keeps its opposite edge fixed in monitor pixels,
+including an edge beyond the monitor. The usual minimum size is 40 pixels
+per axis. An already smaller window keeps its original size
+as the minimum for that gesture.
 
 ## Preferences Window
 

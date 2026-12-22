@@ -5,7 +5,7 @@ import {
   describeDbusFailure,
   INTERFACE_NAME,
   OBJECT_PATH,
-} from '../shared/dbus.js';
+} from '../../shared/dbus.js';
 import {
   capturePreviewResult,
   isCapturePreview,
@@ -16,13 +16,13 @@ import {
   type CapturePreview,
   type OverviewResponse,
   type ReadLayoutResponse,
-} from '../shared/dbus-responses.js';
+} from '../../shared/dbus-responses.js';
 import {
   isOperationResult,
   operationFailure,
   result,
   type OperationResult,
-} from '../shared/result.js';
+} from '../../shared/result.js';
 
 export const APPLY_TIMEOUT_MS = 600_000;
 

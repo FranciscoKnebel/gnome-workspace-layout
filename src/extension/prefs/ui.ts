@@ -1,8 +1,8 @@
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
-import { windowDisplayName } from '../shared/display.js';
-import type { LayoutWindow, WindowPosition } from '../shared/layout.js';
-import type { OperationResult } from '../shared/result.js';
+import { windowDisplayName } from '../../shared/display.js';
+import type { LayoutWindow, WindowPosition } from '../../shared/layout.js';
+import type { OperationResult } from '../../shared/result.js';
 
 export function showResult(
   parent: any,

@@ -1,6 +1,6 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import type { LayoutSummary } from '../shared/layout-summary.js';
+import type { LayoutSummary } from '../../shared/layout-summary.js';
 import { formatTimestamp, plural, RowGroup, singleLine } from './ui.js';
 
 type LayoutsPageOptions = {
