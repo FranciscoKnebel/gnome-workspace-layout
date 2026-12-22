@@ -266,13 +266,22 @@ export class WorkspaceLayoutApp {
       return;
     }
 
+    const { revision } = summary;
+    if (!revision) {
+      showError(
+        this.window,
+        'Could not delete layout',
+        'Refresh the list and verify that the file can be read.',
+      );
+      return;
+    }
     confirmDestructive(
       this.window,
       'Delete layout?',
       `This removes ${summary.name}.json from disk. This action cannot be undone.`,
       'Delete',
       () => {
-        const response = this.client.deleteLayout(summary.name);
+        const response = this.client.deleteLayout(summary.name, revision);
 
         if (response.ok) {
           this.refresh();

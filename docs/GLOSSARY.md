@@ -21,6 +21,26 @@ start or end with whitespace, cannot be `.` or `..`, and cannot contain path
 separators or control characters. A saved layout is valid only when the file
 stem matches the JSON `name`. This keeps edits bound to the file that was opened.
 
+## Layout Revision
+
+An opaque version combining the Gio file identity (`id::file`), its ETag and a
+checksum of its contents. Delete sends it back to detect both
+in-place edits and replacements, even when the timestamp stays the same. The revision travels over
+D-Bus and stays out of the layout JSON. The extension also checks the inode
+change time during a read. This time is local to the read because moving a
+file can change it even when the contents stay the same. The revision is
+computed from the original bytes, so a file with invalid UTF-8 can still be
+identified for deletion.
+
+## Layout Recovery
+
+A private directory under `layouts/` that can remain after a conflict.
+`original.json` holds the isolated file or its recovered contents. After a
+publication conflict, `new.json` holds a separate copy of the submitted layout.
+During rollback, the extension keeps `original.json` until it verifies that
+the restored file and the private copy still refer to the same inode.
+The extension reports the paths and any failure to complete recovery.
+
 ## Layout Summary
 
 The read-only description of a saved layout used by the preferences window. It

@@ -15,7 +15,26 @@ export function layoutEnvironment(status: RuntimeStatus): LayoutEnvironment {
   };
 }
 
+export type ApplyPreflight = {
+  name: string;
+  revision: string;
+  environment: LayoutEnvironment;
+};
+
+export function sameLayoutEnvironment(
+  a: LayoutEnvironment,
+  b: LayoutEnvironment,
+): boolean {
+  return (
+    a.workspaces.length === b.workspaces.length &&
+    a.workspaces.every((name, index) => name === b.workspaces[index]) &&
+    a.monitors.length === b.monitors.length &&
+    a.monitors.every((monitor, index) => monitor === b.monitors[index])
+  );
+}
+
 export type LayoutSummary = {
+  revision: string | null;
   name: string;
   path?: string;
   windowCount: number;
@@ -31,6 +50,7 @@ export type LayoutSummary = {
 };
 
 export type LayoutSummaryMetadata = {
+  revision?: string;
   name?: string;
   path?: string;
   modifiedAt?: number | null;
@@ -42,8 +62,11 @@ export function summarizeLayout(
   metadata: LayoutSummaryMetadata = {},
 ): LayoutSummary {
   const validation = validateLayout(layout, metadata.name);
-  const workspaces = readWorkspaceNames(layout);
-  const windows = readWindows(layout);
+  // Don't scan, duplicate or render the rest of a malformed document after
+  // validation has stopped at its diagnostic limit.
+  const details = validation.truncated ? null : layout;
+  const workspaces = readWorkspaceNames(details);
+  const windows = readWindows(details);
   const monitors = [
     ...new Set(
       windows.map((window) => window.monitor).filter(isNonNegativeInteger),
@@ -55,10 +78,11 @@ export function summarizeLayout(
 
   return {
     name,
+    revision: metadata.revision ?? null,
     ...(metadata.path === undefined ? {} : { path: metadata.path }),
     windowCount: windows.length,
     workspaceCount: workspaces.length,
-    stickyCount: readStickyEntries(layout).length,
+    stickyCount: readStickyEntries(details).length,
     workspaces,
     monitors,
     valid: validation.errors.length === 0,
@@ -127,6 +151,13 @@ export function validateLayoutSummary(value: unknown): string[] {
   }
 
   const errors: string[] = [];
+
+  if (
+    value.revision !== null &&
+    (typeof value.revision !== 'string' || !value.revision)
+  ) {
+    errors.push('layout summary.revision must be a nonempty string or null');
+  }
 
   if (typeof value.name !== 'string') {
     errors.push('layout summary.name must be a string');

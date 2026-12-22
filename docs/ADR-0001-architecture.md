@@ -43,6 +43,14 @@ Layouts are stored as one JSON file per layout in
 `~/.config/workspace-layout/layouts/<name>.json`. They point to an installed JSON
 Schema at `~/.local/share/workspace-layout/schema/workspace-layout.schema.json`.
 
+Content reads are asynchronous and restricted to regular files. New layouts and edits
+are staged on the same filesystem as the destination. The extension calls
+GNU `ln` with literal paths because GJS lacks a binding for `link(2)`. This
+publishes the complete JSON only if the destination is still free.
+After the last asynchronous read, the extension checks the original descriptor
+and public path metadata synchronously before releasing the staged edit. This
+keeps those final checks in the same turn of the Shell event loop.
+
 ## Consequences
 
 - The command remains scriptable and suitable for GNOME keyboard shortcuts.

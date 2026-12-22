@@ -10,7 +10,7 @@ function inputTypes(methodName: string): string[] {
     throw new Error(`Missing D-Bus method: ${methodName}`);
   }
 
-  return [...method.matchAll(/<arg type="(\w)"[^>]*direction="in"/g)].map(
+  return [...method.matchAll(/<arg type="(\w+)"[^>]*direction="in"/g)].map(
     ([, type]) => type,
   );
 }
@@ -31,9 +31,14 @@ describe('D-Bus capture methods', () => {
 });
 
 describe('D-Bus preferences methods', () => {
+  it('checks the GUI preflight while preserving the CLI apply signature', () => {
+    expect(inputTypes('Apply')).toEqual(['s']);
+    expect(inputTypes('ApplyChecked')).toEqual(['s', 's', 'as', 'au']);
+  });
+
   it('reads and deletes layouts for the preferences window', () => {
     expect(inputTypes('ReadLayout')).toEqual(['s']);
-    expect(inputTypes('DeleteLayout')).toEqual(['s']);
+    expect(inputTypes('DeleteLayout')).toEqual(['s', 's']);
   });
 
   it('reports status and layouts together for the preferences refresh', () => {

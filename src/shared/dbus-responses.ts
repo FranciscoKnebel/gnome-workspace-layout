@@ -13,6 +13,8 @@ export type CapturePreview = OperationResult & {
   layout?: LayoutFile;
 };
 
+export type LayoutSnapshot = { layout: LayoutFile; revision: string };
+
 export type ReadLayoutResponse = OperationResult & {
   kind: 'ReadLayout';
   layout: LayoutFile | null;

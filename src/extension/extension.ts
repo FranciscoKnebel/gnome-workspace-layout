@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { assertLayout, LAYOUT_SCHEMA_ID } from '../shared/layout.js';
+import { LAYOUT_SCHEMA_ID } from '../shared/layout.js';
 import { overviewResult, readLayoutResult } from '../shared/dbus-responses.js';
 import { applyLayout } from './apply-service.js';
 import { BUS_NAME, DBUS_XML, OBJECT_PATH } from './constants.js';
@@ -10,7 +10,13 @@ import {
   previewCapture,
   saveCapture,
 } from './capture-service.js';
-import { deleteLayout, listLayouts, readLayout } from './layout-store.js';
+import { layoutAccess } from './layout-file.js';
+import { listLayouts } from './layout-list.js';
+import {
+  layoutEnvironment,
+  type LayoutSummary,
+} from '../shared/layout-summary.js';
+import { deleteLayout, readLayout } from './layout-store.js';
 import { OperationGate } from './operation-gate.js';
 import { layoutsDir } from './paths.js';
 import {
@@ -68,7 +74,25 @@ export default class WorkspaceLayoutExtension extends Extension {
 
   ApplyAsync([name]: [string], invocation: any): Promise<void> {
     return this.runGated(invocation, () =>
-      applyLayout(name, this.fileRequests),
+      applyLayout(name, undefined, this.fileRequests),
+    );
+  }
+
+  ApplyCheckedAsync(
+    [name, revision, workspaces, monitors]: [
+      string,
+      string,
+      string[],
+      number[],
+    ],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, () =>
+      applyLayout(
+        name,
+        { revision, environment: { workspaces, monitors } },
+        this.fileRequests,
+      ),
     );
   }
 
@@ -96,7 +120,9 @@ export default class WorkspaceLayoutExtension extends Extension {
   ): Promise<void> {
     const requests = this.fileRequests;
     return this.reply(invocation, () =>
-      previewCapture(name, includeMinimized, force, requests),
+      layoutAccess.read(() =>
+        previewCapture(name, includeMinimized, force, requests),
+      ),
     );
   }
 
@@ -124,35 +150,40 @@ export default class WorkspaceLayoutExtension extends Extension {
     }));
   }
 
-  ReadLayout(name: string): string {
-    return this.runRead(
-      () => {
-        const layout = readLayout(name);
-        assertLayout(layout);
-        return readLayoutResult(layout);
-      },
+  ReadLayoutAsync([name]: [string], invocation: any): Promise<void> {
+    return this.reply(
+      invocation,
+      async () =>
+        readLayoutResult((await readLayout(name, this.fileRequests)).layout),
       (error) => readLayoutResult(null, [String(error)]),
     );
   }
 
-  DeleteLayoutAsync([name]: [string], invocation: any): Promise<void> {
+  DeleteLayoutAsync(
+    [name, revision]: [string, string],
+    invocation: any,
+  ): Promise<void> {
     return this.runGated(invocation, async () => {
-      const path = deleteLayout(name);
+      const path = await deleteLayout(name, revision, this.fileRequests);
       return result([], [`Deleted ${path}`]);
     });
   }
 
-  GetOverview(): string {
-    return this.runRead(
-      () => {
+  GetOverviewAsync(_parameters: [], invocation: any): Promise<void> {
+    const requests = this.fileRequests;
+    return this.reply(
+      invocation,
+      async () => {
         const status = runtimeStatus();
-        return overviewResult(
-          status,
-          listLayouts({
-            workspaces: status.workspaces.map((workspace) => workspace.name),
-            monitors: status.monitors.map((monitor) => monitor.index),
-          }),
-        );
+        const environment = layoutEnvironment(status);
+        const layouts: LayoutSummary[] = [];
+        let after: string | null = null;
+        do {
+          const page = await listLayouts(environment, requests, after);
+          layouts.push(...page.layouts);
+          after = page.nextAfter;
+        } while (after !== null);
+        return overviewResult(status, layouts);
       },
       (error) => overviewResult(null, [], [String(error)]),
     );
