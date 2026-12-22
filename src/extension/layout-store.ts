@@ -1,7 +1,14 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import type { LayoutFile } from '../shared/layout.js';
-import { validateLayoutName } from '../shared/layout.js';
+import {
+  checkLayoutSize,
+  checkLayoutText,
+  parseLayoutDocument,
+  fitsLayoutFile,
+  assertLayout,
+  validateLayoutName,
+} from '../shared/layout.js';
 import type {
   LayoutEnvironment,
   LayoutSummary,
@@ -14,18 +21,25 @@ export function layoutExists(name: string): boolean {
 }
 
 export function readLayout(name: string): unknown {
-  return readLayoutFile(layoutPath(name));
+  const layout = readLayoutFile(layoutPath(name));
+  assertLayout(layout, name);
+  return layout;
 }
 
 function readLayoutFile(path: string): unknown {
   const [, contents] = GLib.file_get_contents(path);
-  return JSON.parse(new TextDecoder().decode(contents));
+  checkLayoutSize(contents.byteLength);
+  return parseLayoutDocument(contents);
 }
 
 export function writeLayout(name: string, layout: LayoutFile): string {
   ensureDirectory(layoutsDir());
   const path = layoutPath(name);
-  GLib.file_set_contents(path, `${JSON.stringify(layout, null, 2)}\n`);
+  assertLayout(layout, name);
+  const indented = `${JSON.stringify(layout, null, 2)}\n`;
+  const text = fitsLayoutFile(indented) ? indented : JSON.stringify(layout);
+  checkLayoutText(text);
+  GLib.file_set_contents(path, text);
   return path;
 }
 

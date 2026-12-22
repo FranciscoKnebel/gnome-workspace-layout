@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { parseSetupOptions } from '../src/cli/setup.js';
 
 describe('parseSetupOptions', () => {
+  it('checks the filename byte budget before starting the wizard', () => {
+    expect(() => parseSetupOptions(['--configure', '🪟'.repeat(63)])).toThrow(
+      '250 UTF-8 bytes',
+    );
+  });
+
   it('accepts flags before or after the layout name', () => {
     expect(
       parseSetupOptions(['--force', 'trabalho', '--include-minimized']),

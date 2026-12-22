@@ -3,11 +3,11 @@ import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import {
+  parseLayoutDocument,
   validateLayout,
   validateLayoutName,
-  type LayoutFile,
-  type LayoutWindow,
 } from '../src/shared/layout.js';
+import type { LayoutFile, LayoutWindow } from '../src/shared/layout.js';
 import { buildLaunchCommand } from '../src/shared/launch-command.js';
 import { selectCapturedWindows } from '../src/shared/layout-transform.js';
 
@@ -19,6 +19,14 @@ const ajv = new Ajv2020({ allErrors: true });
 const validateSchema = ajv.compile(schema);
 
 const cases: Array<{ name: string; layout: unknown; valid: boolean }> = [
+  {
+    name: 'invalid window list even when diagnostics are truncated',
+    layout: {
+      name: 'broken',
+      workspaces: { Dev: { windows: Array(25).fill(null) } },
+    },
+    valid: false,
+  },
   {
     name: 'minimal command layout',
     valid: true,
@@ -49,6 +57,24 @@ const cases: Array<{ name: string; layout: unknown; valid: boolean }> = [
               appId: 'org.gnome.Terminal.desktop',
               monitor: 0,
               position: 'full',
+            },
+          ],
+        },
+      },
+    },
+  },
+  {
+    name: 'positive subpixel dimensions remain valid',
+    valid: true,
+    layout: {
+      name: 'tiny',
+      workspaces: {
+        Dev: {
+          windows: [
+            {
+              command: 'editor',
+              monitor: 0,
+              position: { x: 0.9999, y: 0.9999, width: 0.0001, height: 0.0001 },
             },
           ],
         },
@@ -223,6 +249,7 @@ describe('layout schema parity', () => {
       'dev.dias',
       'a_b-c',
       'ação',
+      'dev\u2028test',
       'a'.repeat(64),
       'a'.repeat(65),
       ' trabalho',
@@ -265,8 +292,138 @@ describe('layout schema parity', () => {
     }
   });
 
+  it('enforces the filename byte budget for every mix near the limit', () => {
+    // At most six bytes need to be saved compared with 64 four-byte symbols.
+    for (const length of [62, 63, 64]) {
+      for (let ascii = 0; ascii <= 2; ascii++) {
+        for (let latin = 0; latin <= 3; latin++) {
+          for (let cjk = 0; cjk <= 6; cjk++) {
+            const name =
+              'a'.repeat(ascii) +
+              'é'.repeat(latin) +
+              '界'.repeat(cjk) +
+              '🪟'.repeat(length - ascii - latin - cjk);
+            const valid = Buffer.byteLength(name + '.json') <= 255;
+            for (const candidate of [name, [...name].reverse().join('')]) {
+              const layout = {
+                name: candidate,
+                workspaces: { Dev: { windows: [] } },
+              };
+              expect(validateSchema(layout), candidate).toBe(valid);
+              expect(
+                validateLayout(layout).errors.length === 0,
+                candidate,
+              ).toBe(valid);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it.each([
+    ['\u0000', false],
+    ['\ud800', false],
+    ['\udfff', false],
+    ['\ud800X\udfff', false],
+    ['\ud83e\ude9f', true],
+    ['\ufffd', true],
+  ] as const)(
+    'agrees on Unicode in layout strings for %j',
+    (fragment, valid) => {
+      const text = 'before' + fragment + 'after';
+      const entry = { command: 'editor', monitor: 0, position: 'left' };
+      const layout = {
+        name: 'sample',
+        workspaces: { Dev: { windows: [entry] } },
+      };
+      const texts = [
+        { ...layout, name: text },
+        { ...layout, $schema: text },
+        { ...layout, workspaces: { [text]: { windows: [entry] } } },
+        ...['appId', 'command', 'label', 'title'].map((field) => ({
+          ...layout,
+          sticky: [{ ...entry, [field]: text }],
+        })),
+        ...['appId', 'wmClass', 'title'].map((field) => ({
+          ...layout,
+          sticky: [{ ...entry, match: { [field]: text } }],
+        })),
+      ];
+      for (const input of texts) {
+        const serialized = JSON.stringify(input);
+        const parsed = parseLayoutDocument(
+          new TextEncoder().encode(serialized),
+        );
+        expect(validateLayout(parsed).errors.length === 0, serialized).toBe(
+          valid,
+        );
+        expect(validateSchema(parsed), serialized).toBe(valid);
+      }
+    },
+  );
+
+  it.each([
+    [-1, false],
+    [0, false],
+    [1, true],
+    [1.5, false],
+    [4_294_967_295, true],
+    [4_294_967_296, false],
+  ] as const)(
+    'agrees with the GLib timer range for timeoutMs %s',
+    (timeoutMs, valid) => {
+      const entry = {
+        appId: 'editor.desktop',
+        monitor: 0,
+        position: 'right',
+        timeoutMs,
+      };
+      for (const layout of [
+        { name: 'sample', workspaces: { Dev: { windows: [entry] } } },
+        { name: 'sample', workspaces: {}, sticky: [entry] },
+      ]) {
+        expect(validateLayout(layout).errors.length === 0).toBe(valid);
+        expect(validateSchema(layout)).toBe(valid);
+      }
+    },
+  );
+
+  it('preserves valid Unicode before schema and runtime validation and rejects malformed UTF-8 before either', () => {
+    const layout = {
+      name: 'Sample',
+      workspaces: {
+        '🪟': {
+          windows: [
+            {
+              command: 'editor',
+              monitor: 0,
+              position: 'left',
+              title: 'café \uFFFD',
+            },
+          ],
+        },
+      },
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(layout));
+    const parsed = parseLayoutDocument(bytes);
+    expect(parsed).toEqual(layout);
+    expect(validateSchema(parsed)).toBe(true);
+    expect(validateLayout(parsed).errors).toEqual([]);
+    bytes[bytes.indexOf(0xf0)] = 0xff;
+    expect(() => parseLayoutDocument(bytes)).toThrow('UTF-8');
+  });
+
   it('rejects invalid optional window fields in schema and runtime', () => {
-    for (const extra of [{ label: 123 }, { title: 42 }, { minimized: 'yes' }]) {
+    for (const extra of [
+      { label: 123 },
+      { title: 42 },
+      { minimized: 'yes' },
+      { command: '  ' },
+      { appId: '\t' },
+      { unknown: true },
+      { position: { x: 0, y: 0, width: 1, height: 1, extra: 0 } },
+    ]) {
       const layout = {
         name: 'selected',
         workspaces: {
@@ -287,6 +444,21 @@ describe('layout schema parity', () => {
       expect(validateSchema(layout), context).toBe(false);
       expect(validateLayout(layout).errors, context).not.toEqual([]);
     }
+  });
+
+  it.each([
+    { $schema: false },
+    { extra: 1 },
+    { workspaces: { '  ': { windows: [] } } },
+    { workspaces: { Dev: { windows: [], extra: 'a' } } },
+  ])('rejects invalid file or workspace fields %j', (overrides) => {
+    const layout = {
+      name: 'selected',
+      workspaces: { Dev: { windows: [] } },
+      ...overrides,
+    };
+    expect(validateSchema(layout)).toBe(false);
+    expect(validateLayout(layout).errors).not.toEqual([]);
   });
 
   it('accepts valid optional window fields in schema and runtime', () => {

@@ -8,14 +8,18 @@ across GNOME workspaces and monitors.
 ## Layout
 
 A named JSON file stored at `~/.config/workspace-layout/layouts/<name>.json`.
-It contains workspaces and the windows to create in each workspace.
+The file can hold up to 1 MiB of UTF-8 JSON. Its strings must contain valid
+Unicode without NUL or unpaired surrogates, including after decoding JSON
+escapes. It contains workspaces and the windows to create in each workspace.
 It can also contain top-level sticky windows that are global to all workspaces.
 
 ## Layout Name
 
-The file stem and `name` field of a layout. It must be 1 to 64 characters, cannot
+The file stem and `name` field of a layout. It must contain 1 to 64 Unicode code
+points and fit in 250 UTF-8 bytes, leaving five bytes for `.json`. The name cannot
 start or end with whitespace, cannot be `.` or `..`, and cannot contain path
-separators or control characters.
+separators or control characters. A saved layout is valid only when the file
+stem matches the JSON `name`. This keeps edits bound to the file that was opened.
 
 ## Layout Summary
 
@@ -56,7 +60,10 @@ The GNOME monitor index used in layout files. Indexes are simple integers such a
 ## Window Entry
 
 One desired window in a layout. It can include `label`, `appId`, `command`,
-`title`, `match`, `monitor`, `position`, `minimized`, and `timeoutMs`.
+`title`, `match`, `monitor`, `position`, `minimized`, and `timeoutMs`. Both `label`
+and `title` are strings. The `minimized` flag is a boolean. The optional
+`timeoutMs` sets the per-window wait to an integer from 1 to 4,294,967,295
+milliseconds, the positive range of the GLib timer. It defaults to 10,000.
 Command-only entries are matched by spawned process ID. Entries whose command
 delegates window creation should also define `appId` or `match`.
 
@@ -72,7 +79,10 @@ A semantic placement value: `full`, `left`, `right`, `top`, `bottom`, or `center
 ## Relative Rectangle
 
 A custom position expressed relative to the selected monitor, using `x`, `y`,
-`width`, and `height` values between `0` and `1`.
+`width`, and `height` values between `0` and `1`. Width and height must be
+positive. Each resolves to at least one pixel on the target monitor. Pixel
+rounding keeps a fitting rectangle inside that monitor. A rectangle extending
+past an edge keeps at least one pixel visible on each axis.
 
 ## Setup
 
