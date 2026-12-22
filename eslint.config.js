@@ -6,6 +6,7 @@ import tsParser from '@typescript-eslint/parser';
 export default [
   {
     ignores: [
+      '.worktrees/',
       'bin/',
       'coverage/',
       'dist/',

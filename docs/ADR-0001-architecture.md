@@ -31,13 +31,13 @@ preview and validates/saves the confirmed selection over separate D-Bus calls.
 The CLI owns the selection wizard. Waiting for terminal input holds no extension
 operation gate, and previewing a capture does not write a layout file.
 
-The extension also ships a libadwaita preferences window (`prefs.js`). It is
-another D-Bus client: listing layouts, previewing and saving captures, remapping
+The extension also ships a libadwaita preferences window. Its sources live
+under `src/extension/prefs/` and build separately as `prefs.js`. It acts as a
+D-Bus client for listing layouts, previewing and saving captures, remapping
 workspaces, applying layouts, editing window positions, and reading runtime
-status all call the extension. The preferences process never manipulates GNOME
-windows directly. The editor renders windows as monitor-relative rectangles and
-reuses the existing position format and `SaveSetup` validation, so no new layout
-fields are introduced.
+status. The preferences process never manipulates GNOME windows directly. The
+editor renders windows as monitor-relative rectangles and reuses the existing
+position format.
 
 Layouts are stored as one JSON file per layout in
 `~/.config/workspace-layout/layouts/<name>.json`. They point to an installed JSON

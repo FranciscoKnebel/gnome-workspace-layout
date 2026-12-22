@@ -1,5 +1,4 @@
-import { copyLayout } from './copy.js';
-import type { LayoutFile, WindowPosition } from './layout.js';
+import type { LayoutFile } from './layout.js';
 import { layoutWindowsInApplyOrder, WorkspaceAccumulator } from './layout.js';
 
 /**
@@ -63,42 +62,4 @@ export function remapLayoutWorkspaces(
     workspaces: workspaces.toRecord(),
     ...(layout.sticky === undefined ? {} : { sticky: layout.sticky }),
   };
-}
-
-export function withEditorPosition(
-  layout: LayoutFile,
-  index: number,
-  position: WindowPosition,
-): LayoutFile {
-  return updateEditorTarget(layout, index, (target) => {
-    target.window.position = position;
-  });
-}
-
-export function withEditorMonitor(
-  layout: LayoutFile,
-  index: number,
-  monitor: number,
-): LayoutFile {
-  return updateEditorTarget(layout, index, (target) => {
-    target.window.monitor = monitor;
-  });
-}
-
-function updateEditorTarget(
-  layout: LayoutFile,
-  index: number,
-  update: (target: {
-    window: { monitor: number; position: WindowPosition };
-  }) => void,
-): LayoutFile {
-  const copy = copyLayout(layout);
-  const target = layoutWindowsInApplyOrder(copy)[index];
-
-  if (target === undefined) {
-    throw new Error(`Window ${index} does not exist in this layout.`);
-  }
-
-  update(target);
-  return copy;
 }

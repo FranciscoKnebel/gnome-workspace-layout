@@ -1,6 +1,5 @@
 import cairo from 'cairo';
-import type { EditorRect } from '../../shared/layout-editor.js';
-import { singleLine } from './ui.js';
+import { editorHandles, type EditorRect } from '../../shared/layout-editor.js';
 
 export type CanvasEntry = {
   index: number;
@@ -132,7 +131,7 @@ function drawWindowRect(
   cr.setFontSize(11);
   cr.setSourceRGBA(1, 1, 1, 0.95);
   cr.moveTo(x + 6, y + 16);
-  cr.showText(singleLine(entry.label).slice(0, 48));
+  cr.showText(entry.label);
 }
 
 function drawHandles(
@@ -142,28 +141,17 @@ function drawHandles(
   offsetX: number,
   offsetY: number,
 ): void {
-  const x = offsetX + rect.x * scale;
-  const y = offsetY + rect.y * scale;
-  const rectWidth = rect.width * scale;
-  const rectHeight = rect.height * scale;
-  cr.setLineWidth(1);
-  const points = [
-    [x, y],
-    [x + rectWidth / 2, y],
-    [x + rectWidth, y],
-    [x + rectWidth, y + rectHeight / 2],
-    [x + rectWidth, y + rectHeight],
-    [x + rectWidth / 2, y + rectHeight],
-    [x, y + rectHeight],
-    [x, y + rectHeight / 2],
-  ];
-
-  for (const [handleX, handleY] of points) {
+  const { points, radius } = editorHandles(rect, HANDLE_RADIUS_PX / scale);
+  const halfSize = Math.min(4, radius * scale * 0.65);
+  cr.setLineWidth(Math.min(1, halfSize));
+  for (const [, x, y] of points) {
+    const left = offsetX + x * scale - halfSize;
+    const top = offsetY + y * scale - halfSize;
     cr.setSourceRGBA(1, 1, 1, 1);
-    cr.rectangle(handleX - 4, handleY - 4, 8, 8);
+    cr.rectangle(left, top, halfSize * 2, halfSize * 2);
     cr.fill();
     cr.setSourceRGBA(0.1, 0.1, 0.12, 1);
-    cr.rectangle(handleX - 4, handleY - 4, 8, 8);
+    cr.rectangle(left, top, halfSize * 2, halfSize * 2);
     cr.stroke();
   }
 }

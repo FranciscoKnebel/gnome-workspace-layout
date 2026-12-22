@@ -65,13 +65,29 @@ The window has three pages:
 - **Status** shows the D-Bus connection, the layouts folder, the installed JSON
   Schema, the current named workspaces, and monitor geometry.
 
-The visual editor opens from the Edit action on a saved layout. It draws each
-window of the selected monitor as a rectangle. Drag a rectangle to move it, drag
+The editor shows up to 50 windows per page. Switching pages keeps your edits.
+The visual editor opens from the Edit action on a saved layout. The canvas
+shows rectangles for windows on the current page and selected monitor. Selecting
+a monitor jumps to its first window if none are on the current page. Changing
+pages selects the first window on the new page. Drag a rectangle to move it, drag
 the handles to resize it, or enter exact percentages in the side panel. The
 Position dropdown applies a preset and stores the same preset string used by the
-CLI. The Window monitor dropdown moves a selected window to another monitor. Save
-writes the layout with the existing `SaveSetup` operation, so the schema and
-validation rules are unchanged. Revert discards edits since the editor opened.
+CLI. The Window monitor dropdown moves the selection and the canvas to another
+monitor. If the saved monitor is missing, select the window from the list and
+choose a connected monitor before editing its position. The editor checks pending
+percentages before changing selection, dragging or saving. It preserves custom
+values such as `49.5%` even when close to a preset. A drag that leaves the
+rectangle on the same pixels keeps its preset, so it will still adapt to other
+monitor sizes. Moving a window preserves its exact dimensions. A window that
+extends past the monitor edge can move back gradually or slide along that edge
+without moving farther out. Resizing one edge keeps the opposite edge at the same
+monitor pixel, even on a scaled canvas or when the rectangle extends beyond
+the monitor. Windows smaller than the usual 40-pixel minimum can grow gradually
+from their saved size.
+The editor and Apply round each dimension to at least one pixel while keeping the
+original percentages in the file. Rounding keeps rectangles that fit inside
+the monitor visible even at the bottom-right corner. Revert restores the
+layout as it was when you opened it.
 
 Apply only launches and positions windows created by that apply run. It does not
 rearrange windows that are already open, exactly like the CLI.
