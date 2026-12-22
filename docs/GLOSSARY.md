@@ -99,6 +99,8 @@ sanitized `flatpak run` command from the main desktop `Exec` entry, then a
 `gtk-launch` fallback when a desktop entry is available. Sanitization removes
 standalone desktop field codes and empty forwarding groups. It preserves literal
 file arguments, browser profiles and PWA arguments. Unsupported Exec syntax falls back to the desktop launcher.
+Capture reads each regular desktop file once per snapshot, up to 256 KiB.
+Named pipes and larger files are treated as unreadable.
 
 ## Launch Command
 
@@ -119,6 +121,9 @@ to keep in the layout. Selection changes the saved file, not the live windows.
 A snapshot of eligible windows returned by the extension without saving a file.
 The interactive setup wizard displays and filters this snapshot; it does not
 recapture windows after the user makes a selection.
+
+A preview can hold up to 32 MiB of compact layout JSON. The saved file still
+has a 1 MiB limit.
 
 ## Apply
 

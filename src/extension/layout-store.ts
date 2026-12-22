@@ -48,7 +48,18 @@ function readLayoutFile(path: string): unknown {
   }
 }
 
-export function writeLayout(name: string, layout: LayoutFile): string {
+export function writeLayout(
+  layout: LayoutFile,
+  force: boolean,
+  cancellable: any = null,
+): string {
+  const { name } = layout;
+  if (cancellable?.is_cancelled()) throw new Error('Layout change cancelled.');
+  if (!force && layoutExists(name)) {
+    throw new Error(
+      `Layout already exists: ${name}. Use --force to replace it or choose another name.`,
+    );
+  }
   ensureDirectory(layoutsDir());
   const path = layoutPath(name);
   assertLayout(layout, name);

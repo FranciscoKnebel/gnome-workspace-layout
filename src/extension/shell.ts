@@ -3,7 +3,6 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import type { Rect } from '../shared/geometry.js';
 import { detectLaunchedWindow } from '../shared/window-detection.js';
-import { buildLaunchCommand } from '../shared/launch-command.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import type { MonitorStatus, WorkspaceStatus } from '../shared/status.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
@@ -42,11 +41,6 @@ export function getWorkspaceNames(): string[] {
     (_, index) =>
       Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index),
   );
-}
-
-export function getWorkspaceName(workspace: any): string {
-  const index = workspace.index();
-  return Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index);
 }
 
 export function getActiveWorkspaceIndex(): number {
@@ -223,7 +217,6 @@ export function makeStickyWindow(window: any): void {
 export function capturedWindowDetails(window: any): {
   appId?: string;
   appName?: string;
-  command?: string;
   monitorIndex: number;
   rect: Rect;
   title: string;
@@ -232,17 +225,10 @@ export function capturedWindowDetails(window: any): {
   const app = Shell.WindowTracker.get_default().get_window_app(window);
   const appId = app?.get_id?.();
   const wmClass = window.get_wm_class?.();
-  const desktopFile = readDesktopFile(appId);
-  const command = buildLaunchCommand({
-    ...(appId ? { appId } : {}),
-    ...(desktopFile ? { desktopFile } : {}),
-    desktopFileAvailable: desktopFile !== undefined,
-  });
 
   return {
     ...(appId ? { appId } : {}),
     ...(app?.get_name?.() ? { appName: app.get_name() } : {}),
-    ...(command ? { command } : {}),
     monitorIndex: window.get_monitor(),
     rect: rectToPlain(window.get_frame_rect()),
     title: window.get_title?.() ?? '',
@@ -277,34 +263,4 @@ function isNormalWindow(window: any): boolean {
 function isWindowReadyForPlacement(window: any): boolean {
   const actor = window.get_compositor_private?.();
   return isNormalWindow(window) && actor !== null && actor !== undefined;
-}
-
-function readDesktopFile(appId: string | undefined): string | undefined {
-  if (appId === undefined) {
-    return undefined;
-  }
-
-  const dataDirectories = [
-    GLib.get_user_data_dir(),
-    ...GLib.get_system_data_dirs(),
-  ];
-
-  for (const dataDirectory of dataDirectories) {
-    const filename = GLib.build_filenamev([
-      dataDirectory,
-      'applications',
-      appId,
-    ]);
-
-    try {
-      const [success, contents] = GLib.file_get_contents(filename);
-      if (success) {
-        return new TextDecoder().decode(contents);
-      }
-    } catch {
-      continue;
-    }
-  }
-
-  return undefined;
 }
