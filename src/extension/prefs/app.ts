@@ -1,16 +1,31 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import type { LayoutSummary } from '../../shared/layout-summary.js';
-import { workspaceLayoutPaths } from '../../shared/paths.js';
+import {
+  duplicateWorkspaceNames,
+  findWorkspaceIndex,
+} from '../../shared/workspace-names.js';
+import {
+  layoutEnvironment,
+  summarizeLayout,
+  type ApplyPreflight,
+  type LayoutSummary,
+} from '../../shared/layout-summary.js';
 import type { RuntimeStatus } from '../../shared/status.js';
+import { layoutsDir } from '../paths.js';
 import { CapturePage } from './capture-page.js';
-import { APPLY_TIMEOUT_MS, ExtensionClient } from './client.js';
+import { WindowRequests } from './window-requests.js';
+import { ExtensionClient } from './client.js';
 import { EditorWindow } from './editor-window.js';
 import { LayoutsPage } from './layouts-page.js';
 import { RemapDialog } from './remap-dialog.js';
 import { StatusPage } from './status-page.js';
-import { confirmDestructive, showError, showResult } from './ui.js';
+import {
+  confirmDestructive,
+  showError,
+  showResult,
+  targetPreview,
+} from './ui.js';
 
 export class WorkspaceLayoutApp {
   private readonly window: any;
@@ -18,14 +33,14 @@ export class WorkspaceLayoutApp {
   private readonly layoutsPage: LayoutsPage;
   private readonly capturePage: CapturePage;
   private readonly statusPage: StatusPage;
-  private layouts: LayoutSummary[] = [];
   private status: RuntimeStatus | null = null;
-  private connected = false;
-  private busy = false;
+  private cursors: string[] = [];
+  private readonly requests: WindowRequests;
 
   constructor(window: any) {
     this.window = window;
     this.client = new ExtensionClient();
+    this.requests = new WindowRequests(window, (busy) => this.setBusy(busy));
     this.layoutsPage = new LayoutsPage({
       onApply: (name) => this.onApply(name),
       onRemap: (summary) => this.onRemap(summary),
@@ -34,10 +49,17 @@ export class WorkspaceLayoutApp {
       onOpenLayout: (summary) => this.onOpenLayout(summary),
       onCapture: () => this.showCapture(),
       onRefresh: () => this.refresh(),
+      onPrevious: () => this.refresh(this.cursors.slice(0, -1)),
+      onNext: (after) => this.refresh([...this.cursors, after]),
     });
     this.capturePage = new CapturePage({
       client: this.client,
-      onSaved: (name) => this.onSavedLayout(name),
+      requests: this.requests,
+      onSaved: (response) => {
+        this.window.set_visible_page(this.layoutsPage.page);
+        this.refresh();
+        showResult(this.window, 'Layout saved', response);
+      },
     });
     this.statusPage = new StatusPage({
       onRefresh: () => this.refresh(),
@@ -52,17 +74,30 @@ export class WorkspaceLayoutApp {
     this.refresh();
   }
 
-  refresh(): void {
-    const overview = this.client.getOverview();
+  async refresh(cursors: string[] = []): Promise<void> {
+    const responses = await this.requests.run(() =>
+      Promise.all([
+        this.client.getStatus(),
+        this.client.listLayouts(cursors.at(-1) ?? null),
+      ]),
+    );
+    if (!responses) {
+      return;
+    }
+    const [statusResponse, layoutsResponse] = responses;
 
-    this.status = overview.status;
-    this.layouts = overview.layouts;
-    this.connected = overview.ok;
-    const error = overview.errors.join('\n') || null;
-    this.layoutsPage.setLayouts(this.layouts, this.connected, error);
-    this.capturePage.setLayouts(this.layouts, this.connected);
-    this.statusPage.setStatus(this.status, error);
-    this.setBusy(this.busy);
+    this.status = statusResponse.status;
+    this.cursors = layoutsResponse.ok ? cursors : [];
+    this.layoutsPage.setLayouts(layoutsResponse, this.cursors.length + 1);
+    this.capturePage.setLayouts(
+      layoutsResponse.layouts,
+      layoutsResponse.ok,
+      this.cursors.length === 0 && layoutsResponse.nextAfter === null,
+    );
+    this.statusPage.setStatus(
+      this.status,
+      statusResponse.ok ? null : statusResponse.errors.join('\n'),
+    );
   }
 
   private showCapture(): void {
@@ -70,67 +105,37 @@ export class WorkspaceLayoutApp {
     this.window.set_visible_page(this.capturePage.page);
   }
 
-  private onSavedLayout(name: string): void {
-    this.refresh();
-    this.window.set_visible_page(this.layoutsPage.page);
-    const saved = this.layouts.find((layout) => layout.name === name);
-    showResult(this.window, 'Layout saved', {
-      ok: true,
-      errors: [],
-      messages: [
-        saved?.path === undefined
-          ? `Saved ${name}.`
-          : `Saved ${name} to ${saved.path}.`,
-      ],
-    });
+  private async onApply(name: string): Promise<void> {
+    const context = await this.readCurrentLayout(name);
+    if (!context) return;
+    const { snapshot, status } = context;
+    const environment = layoutEnvironment(status);
+    const summary = summarizeLayout(snapshot.layout, environment, { name });
+    const preflight = { name, revision: snapshot.revision, environment };
+
+    if (summary.missingWorkspaceCount > 0 || summary.missingMonitorCount > 0) {
+      this.showPreflightDialog(summary, preflight);
+      return;
+    }
+
+    await this.applyLayout(preflight);
   }
 
-  private onApply(name: string): void {
-    if (this.busy) {
-      return;
-    }
-
-    const summary = this.layouts.find((layout) => layout.name === name);
-
-    if (summary === undefined) {
-      this.refresh();
-      return;
-    }
-
-    if (!summary.valid) {
-      showError(
-        this.window,
-        'Invalid layout',
-        summary.errors.join('\n') || 'The layout file is not valid.',
-      );
-      return;
-    }
-
-    if (
-      summary.missingWorkspaces.length > 0 ||
-      summary.missingMonitors.length > 0
-    ) {
-      this.showPreflightDialog(summary);
-      return;
-    }
-
-    this.applyLayout(name);
-  }
-
-  private showPreflightDialog(summary: LayoutSummary): void {
+  private showPreflightDialog(
+    summary: LayoutSummary,
+    preflight: ApplyPreflight,
+  ): void {
     const lines: string[] = [];
 
-    if (summary.missingWorkspaces.length > 0) {
+    if (summary.missingWorkspaceCount > 0) {
       lines.push(
-        `Missing workspaces: ${summary.missingWorkspaces.join(', ')}.`,
+        `Missing workspaces: ${targetPreview(summary.missingWorkspaces, summary.missingWorkspaceCount)}.`,
       );
     }
 
-    if (summary.missingMonitors.length > 0) {
+    if (summary.missingMonitorCount > 0) {
       lines.push(
-        `Missing monitors: ${summary.missingMonitors
-          .map((monitor) => `Monitor ${monitor}`)
-          .join(', ')}.`,
+        `Missing monitors: ${targetPreview(summary.missingMonitors, summary.missingMonitorCount)}.`,
       );
     }
 
@@ -144,7 +149,7 @@ export class WorkspaceLayoutApp {
     });
     dialog.add_response('cancel', 'Cancel');
 
-    if (summary.missingWorkspaces.length > 0) {
+    if (summary.missingWorkspaceCount > 0) {
       dialog.add_response('remap', 'Remap workspaces');
       dialog.set_response_appearance('remap', Adw.ResponseAppearance.SUGGESTED);
       dialog.set_default_response('remap');
@@ -159,43 +164,45 @@ export class WorkspaceLayoutApp {
       if (response === 'remap') {
         this.onRemap(summary);
       } else if (response === 'apply') {
-        this.applyLayout(summary.name);
+        this.applyLayout(preflight);
       }
     });
     dialog.present(this.window);
   }
 
-  private applyLayout(name: string): void {
-    if (this.busy) {
-      return;
-    }
-
-    this.setBusy(true, name);
-    this.client.apply(name, APPLY_TIMEOUT_MS, (response) => {
-      this.setBusy(false);
+  private async applyLayout(preflight: ApplyPreflight): Promise<void> {
+    const response = await this.requests.run(() => {
+      this.layoutsPage.setApplying(preflight.name);
+      return this.client.apply(preflight);
+    });
+    if (response) {
       showResult(
         this.window,
         response.ok ? 'Layout applied' : 'Layout applied with errors',
         response,
       );
-    });
+    }
   }
 
-  private onRemap(summary: LayoutSummary): void {
-    if (this.busy) {
-      return;
-    }
-
-    if (this.status === null) {
+  private async onRemap(summary: LayoutSummary): Promise<void> {
+    const context = await this.readCurrentLayout(summary.name);
+    if (!context) return;
+    const { snapshot, status } = context;
+    const names = status.workspaces.map((workspace) => workspace.name);
+    const duplicates = duplicateWorkspaceNames(names);
+    if (duplicates.length > 0) {
       showError(
         this.window,
-        'Workspaces unavailable',
-        'Refresh the status page and make sure the extension is running before remapping workspaces.',
+        'Duplicate workspace names',
+        `Give each workspace a unique name before remapping. Duplicates: ${duplicates.join(', ')}.`,
       );
       return;
     }
 
-    if (summary.missingWorkspaces.length === 0) {
+    const missing = Object.keys(snapshot.layout.workspaces).filter(
+      (name) => findWorkspaceIndex(names, name) === null,
+    );
+    if (missing.length === 0) {
       showError(
         this.window,
         'Nothing to remap',
@@ -207,19 +214,19 @@ export class WorkspaceLayoutApp {
     const dialog = new RemapDialog({
       parentWindow: this.window,
       client: this.client,
-      summary,
-      status: this.status,
+      snapshot,
+      missing,
+      workspaceNames: names,
       onSaved: () => this.refresh(),
     });
     dialog.present();
   }
 
-  private onEdit(summary: LayoutSummary): void {
-    if (this.busy) {
-      return;
-    }
-
-    if (this.status === null || this.status.monitors.length === 0) {
+  private async onEdit(summary: LayoutSummary): Promise<void> {
+    const context = await this.readCurrentLayout(summary.name);
+    if (!context) return;
+    const { snapshot, status } = context;
+    if (status.monitors.length === 0) {
       showError(
         this.window,
         'Monitors unavailable',
@@ -228,18 +235,32 @@ export class WorkspaceLayoutApp {
       return;
     }
 
-    if (!summary.valid) {
+    const editor = new EditorWindow({
+      parentWindow: this.window,
+      client: this.client,
+      snapshot,
+      status,
+      onSaved: () => this.refresh(),
+    });
+    editor.present();
+  }
+
+  private async readCurrentLayout(name: string) {
+    const responses = await this.requests.run(() =>
+      Promise.all([this.client.readLayout(name), this.client.getStatus()]),
+    );
+    if (!responses) return;
+    const [response, statusResponse] = responses;
+    if (!statusResponse.status) {
       showError(
         this.window,
-        'Invalid layout',
-        'Fix the layout validation errors before editing it in visual mode.',
+        'Could not read the current monitors and workspaces',
+        statusResponse.errors.join('\n'),
       );
       return;
     }
 
-    const response = this.client.readLayout(summary.name);
-
-    if (!response.ok || response.layout === null) {
+    if (!response.ok) {
       showError(
         this.window,
         'Could not read layout',
@@ -249,43 +270,33 @@ export class WorkspaceLayoutApp {
       return;
     }
 
-    const editor = new EditorWindow({
-      parentWindow: this.window,
-      client: this.client,
-      name: summary.name,
-      status: this.status,
-      layout: response.layout,
-      onSaved: () => this.refresh(),
-    });
-    editor.present();
+    return { snapshot: response, status: statusResponse.status };
   }
 
   private onDelete(summary: LayoutSummary): void {
-    if (this.busy) {
-      return;
-    }
-
-    const { revision } = summary;
+    const { name, revision } = summary;
     if (!revision) {
       showError(
         this.window,
-        'Could not delete layout',
-        'Refresh the list and verify that the file can be read.',
+        'Could not verify the file',
+        'Refresh the list before deleting this layout.',
       );
       return;
     }
     confirmDestructive(
       this.window,
       'Delete layout?',
-      `This removes ${summary.name}.json from disk. This action cannot be undone.`,
+      `This removes ${name}.json from disk. This action cannot be undone.`,
       'Delete',
-      () => {
-        const response = this.client.deleteLayout(summary.name, revision);
-
-        if (response.ok) {
-          this.refresh();
+      async () => {
+        const response = await this.requests.run(() =>
+          this.client.deleteLayout(name, revision),
+        );
+        if (!response) {
+          return;
         }
 
+        this.refresh();
         showResult(
           this.window,
           response.ok ? 'Layout deleted' : 'Could not delete layout',
@@ -309,12 +320,7 @@ export class WorkspaceLayoutApp {
   }
 
   private openLayoutsFolder(): void {
-    const fallbackPaths = workspaceLayoutPaths(
-      GLib.get_home_dir(),
-      GLib.get_user_config_dir(),
-      GLib.get_user_data_dir(),
-    );
-    const directory = this.status?.layoutsDir ?? fallbackPaths.layoutsDir;
+    const directory = this.status?.layoutsDir ?? layoutsDir();
 
     if (!GLib.file_test(directory, GLib.FileTest.IS_DIR)) {
       showError(
@@ -340,9 +346,8 @@ export class WorkspaceLayoutApp {
     }
   }
 
-  private setBusy(busy: boolean, applyingName: string | null = null): void {
-    this.busy = busy;
-    this.layoutsPage.setApplying(applyingName);
+  private setBusy(busy: boolean): void {
+    if (!busy) this.layoutsPage.setApplying(null);
     this.layoutsPage.setBusy(busy);
     this.capturePage.setBusy(busy);
     this.statusPage.setBusy(busy);

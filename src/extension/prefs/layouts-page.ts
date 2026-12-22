@@ -1,7 +1,9 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
+import type { ListLayoutsResponse } from '../../shared/dbus-responses.js';
+import { plural } from '../../shared/display.js';
 import type { LayoutSummary } from '../../shared/layout-summary.js';
-import { formatTimestamp, plural, RowGroup, singleLine } from './ui.js';
+import { formatTimestamp, RowGroup, singleLine, targetPreview } from './ui.js';
 
 type LayoutsPageOptions = {
   onApply: (name: string) => void;
@@ -11,6 +13,8 @@ type LayoutsPageOptions = {
   onOpenLayout: (summary: LayoutSummary) => void;
   onCapture: () => void;
   onRefresh: () => void;
+  onPrevious: () => void;
+  onNext: (after: string) => void;
 };
 
 type ApplyButton = {
@@ -28,6 +32,7 @@ export class LayoutsPage {
   private applyButtons: ApplyButton[] = [];
   private actionButtons: any[] = [];
   private applyingName: string | null = null;
+  private busy = false;
   private connected = false;
   private captureRow: any = null;
   private refreshRow: any = null;
@@ -62,6 +67,7 @@ export class LayoutsPage {
   }
 
   setBusy(busy: boolean): void {
+    this.busy = busy;
     this.captureRow.set_sensitive(!busy);
     this.refreshRow.set_sensitive(!busy);
 
@@ -77,34 +83,52 @@ export class LayoutsPage {
     this.updateApplyButtons();
   }
 
-  setLayouts(
-    layouts: LayoutSummary[],
-    connected: boolean,
-    error: string | null,
-  ): void {
-    this.connected = connected;
+  setLayouts(response: ListLayoutsResponse, page: number): void {
+    this.connected = response.ok;
     this.listRows.clear();
     this.applyButtons = [];
     this.actionButtons = [];
 
-    if (!connected) {
+    if (!response.ok) {
       this.listRows.add(
         new Adw.ActionRow({
           title: 'Extension unavailable',
-          subtitle:
-            error ??
-            'Start the extension in GNOME Extensions and refresh this page.',
+          subtitle: singleLine(
+            response.errors.join('\n') ||
+              'Start the extension in GNOME Extensions and refresh this page.',
+          ),
         }),
       );
       return;
     }
 
+    const { layouts, nextAfter } = response;
+    if (page > 1 || nextAfter !== null) {
+      const navigation = new Adw.ActionRow({ title: `Page ${page}` });
+      const addButton = (label: string, action: () => void) => {
+        const button = new Gtk.Button({
+          label,
+          valign: Gtk.Align.CENTER,
+          sensitive: !this.busy,
+        });
+        button.connect('clicked', action);
+        navigation.add_suffix(button);
+        this.actionButtons.push(button);
+      };
+      if (page > 1) addButton('Previous', this.options.onPrevious);
+      if (nextAfter !== null)
+        addButton('Next', () => this.options.onNext(nextAfter));
+      this.listRows.add(navigation);
+    }
+
     if (layouts.length === 0) {
       this.listRows.add(
         new Adw.ActionRow({
-          title: 'No layouts yet',
+          title: page > 1 ? 'No more layouts' : 'No layouts yet',
           subtitle:
-            'Use Capture the current arrangement to create your first layout.',
+            page > 1
+              ? 'Go back or refresh the list.'
+              : 'Use Capture the current arrangement to create your first layout.',
         }),
       );
       return;
@@ -124,8 +148,8 @@ export class LayoutsPage {
     });
     row.set_expanded(
       !summary.valid ||
-        summary.missingWorkspaces.length > 0 ||
-        summary.missingMonitors.length > 0,
+        summary.missingWorkspaceCount > 0 ||
+        summary.missingMonitorCount > 0,
     );
 
     const applyButton = new Gtk.Button({
@@ -165,14 +189,22 @@ export class LayoutsPage {
     row.add_row(
       new Adw.ActionRow({
         title: 'Workspaces',
-        subtitle: summary.workspaces.map(singleLine).join(', ') || 'None',
+        subtitle:
+          singleLine(
+            targetPreview(summary.workspaces, summary.workspaceCount),
+          ) || 'None',
       }),
     );
 
-    if (summary.missingWorkspaces.length > 0) {
+    if (summary.missingWorkspaceCount > 0) {
       const missingRow = new Adw.ActionRow({
         title: 'Missing workspaces',
-        subtitle: summary.missingWorkspaces.map(singleLine).join(', '),
+        subtitle: singleLine(
+          targetPreview(
+            summary.missingWorkspaces,
+            summary.missingWorkspaceCount,
+          ),
+        ),
       });
       missingRow.set_subtitle_lines(3);
       missingRow.add_prefix(
@@ -188,12 +220,13 @@ export class LayoutsPage {
       row.add_row(missingRow);
     }
 
-    if (summary.missingMonitors.length > 0) {
+    if (summary.missingMonitorCount > 0) {
       const missingMonitors = new Adw.ActionRow({
         title: 'Missing monitors',
-        subtitle: summary.missingMonitors
-          .map((monitor) => `Monitor ${monitor}`)
-          .join(', '),
+        subtitle: targetPreview(
+          summary.missingMonitors,
+          summary.missingMonitorCount,
+        ),
       });
       missingMonitors.add_prefix(
         new Gtk.Image({ icon_name: 'dialog-warning-symbolic' }),
@@ -246,6 +279,8 @@ export class LayoutsPage {
     this.actionButtons.push(editButton);
     row.add_row(editRow);
 
+    if (!summary.revision) return row;
+
     const deleteRow = new Adw.ActionRow({
       title: 'Delete this layout',
       subtitle: 'The layout file is removed from disk.',
@@ -267,9 +302,7 @@ export class LayoutsPage {
     for (const entry of this.applyButtons) {
       const isApplying = entry.name === this.applyingName;
       entry.button.set_label(isApplying ? 'Applying...' : 'Apply');
-      entry.button.set_sensitive(
-        this.connected && this.applyingName === null && entry.valid,
-      );
+      entry.button.set_sensitive(this.connected && !this.busy && entry.valid);
     }
   }
 }
@@ -288,8 +321,12 @@ function summarySubtitle(summary: LayoutSummary): string {
     parts.push('invalid');
   }
 
-  if (summary.missingWorkspaces.length > 0) {
-    parts.push(plural(summary.missingWorkspaces.length, 'missing workspace'));
+  if (summary.missingWorkspaceCount > 0) {
+    parts.push(plural(summary.missingWorkspaceCount, 'missing workspace'));
+  }
+
+  if (summary.missingMonitorCount > 0) {
+    parts.push(plural(summary.missingMonitorCount, 'missing monitor'));
   }
 
   return parts.join(', ');

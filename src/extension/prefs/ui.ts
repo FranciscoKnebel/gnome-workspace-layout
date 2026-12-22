@@ -1,25 +1,39 @@
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
-import { windowDisplayName } from '../../shared/display.js';
+import Gtk from 'gi://Gtk';
+import { plainTextLine, windowPreview } from '../../shared/display.js';
 import type { LayoutWindow, WindowPosition } from '../../shared/layout.js';
 import type { OperationResult } from '../../shared/result.js';
+import { previewResult, resultText } from '../../shared/result-preview.js';
+
+export function copyDetailsButton({ errors, messages }: OperationResult): any {
+  const button = new Gtk.Button({
+    label: 'Copy details',
+    valign: Gtk.Align.CENTER,
+  });
+  button.connect('clicked', () => {
+    // Only assemble the full text on request. Never send it to a GTK label.
+    button.get_clipboard().set(resultText({ errors, messages }));
+    button.set_label('Copied');
+  });
+  return button;
+}
 
 export function showResult(
   parent: any,
   heading: string,
   operationResult: OperationResult,
 ): void {
-  const lines = [
-    ...operationResult.messages,
-    ...operationResult.errors.map((error) => `Error: ${error}`),
-  ];
+  const preview = previewResult(operationResult);
+  const body = [preview.summary, resultText(preview)]
+    .filter(Boolean)
+    .join('\n\n');
   const dialog = new Adw.AlertDialog({
     heading,
-    body:
-      lines.length > 0
-        ? lines.join('\n')
-        : 'The operation returned no additional details.',
+    body: body || 'The operation returned no additional details.',
   });
+  if (preview.summary)
+    dialog.set_extra_child(copyDetailsButton(operationResult));
   dialog.add_response('close', 'Close');
   dialog.set_default_response('close');
   dialog.set_close_response('close');
@@ -60,10 +74,18 @@ export function confirmDestructive(
  * subtitles, which interpret their text as markup.
  */
 export function singleLine(value: string): string {
-  return GLib.markup_escape_text(
-    value.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim(),
-    -1,
+  return GLib.markup_escape_text(plainTextLine(value), -1);
+}
+
+export function targetPreview(
+  values: (string | number)[],
+  count: number,
+): string {
+  const labels = values.map((item) =>
+    typeof item === 'number' ? `Monitor ${item}` : item,
   );
+  if (count > labels.length) labels.push(`+${count - labels.length} more`);
+  return labels.join(', ');
 }
 
 export class RowGroup {
@@ -85,12 +107,8 @@ export class RowGroup {
   }
 }
 
-export function plural(count: number, singular: string): string {
-  return `${count} ${singular}${count === 1 ? '' : 's'}`;
-}
-
 export function formatWindowTitle(windowEntry: LayoutWindow): string {
-  return singleLine(windowDisplayName(windowEntry));
+  return singleLine(windowPreview(windowEntry));
 }
 
 export function formatWindowDetails(windowEntry: LayoutWindow): string {

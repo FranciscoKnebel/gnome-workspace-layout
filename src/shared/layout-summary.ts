@@ -1,7 +1,8 @@
+import { workspaceDisplayName } from './display.js';
 import type { RuntimeStatus } from './status.js';
-import { findWorkspaceIndex } from './workspace-names.js';
-import { isNonNegativeInteger, isRecord } from './objects.js';
+import { isNonNegativeInteger, isRecord, isStringArray } from './objects.js';
 import { isLayoutText, validateLayout } from './layout.js';
+import { findWorkspaceIndex } from './workspace-names.js';
 
 export type LayoutEnvironment = {
   workspaces: string[];
@@ -33,12 +34,19 @@ export function sameLayoutEnvironment(
   );
 }
 
+// These arrays are display previews. Match and remap only with the keys
+// from the original layout, never with an abbreviated name.
+const TARGET_PREVIEW_LIMIT = 8;
+
 export type LayoutSummary = {
-  revision: string | null;
   name: string;
+  revision: string | null;
   path?: string;
   windowCount: number;
   workspaceCount: number;
+  monitorCount: number;
+  missingWorkspaceCount: number;
+  missingMonitorCount: number;
   stickyCount: number;
   workspaces: string[];
   monitors: number[];
@@ -75,6 +83,13 @@ export function summarizeLayout(
   const name =
     metadata.name ??
     (isRecord(layout) && typeof layout.name === 'string' ? layout.name : '');
+  const missingWorkspaces = workspaces.filter(
+    (workspace) =>
+      findWorkspaceIndex(environment.workspaces, workspace) === null,
+  );
+  const missingMonitors = monitors.filter(
+    (monitor) => !environment.monitors.includes(monitor),
+  );
 
   return {
     name,
@@ -82,18 +97,20 @@ export function summarizeLayout(
     ...(metadata.path === undefined ? {} : { path: metadata.path }),
     windowCount: windows.length,
     workspaceCount: workspaces.length,
+    monitorCount: monitors.length,
+    missingWorkspaceCount: missingWorkspaces.length,
+    missingMonitorCount: missingMonitors.length,
     stickyCount: readStickyEntries(details).length,
-    workspaces,
-    monitors,
+    workspaces: workspaces
+      .slice(0, TARGET_PREVIEW_LIMIT)
+      .map(workspaceDisplayName),
+    monitors: monitors.slice(0, TARGET_PREVIEW_LIMIT),
     valid: validation.errors.length === 0,
     errors: validation.errors,
-    missingWorkspaces: workspaces.filter(
-      (workspace) =>
-        findWorkspaceIndex(environment.workspaces, workspace) === null,
-    ),
-    missingMonitors: monitors.filter(
-      (monitor) => !environment.monitors.includes(monitor),
-    ),
+    missingWorkspaces: missingWorkspaces
+      .slice(0, TARGET_PREVIEW_LIMIT)
+      .map(workspaceDisplayName),
+    missingMonitors: missingMonitors.slice(0, TARGET_PREVIEW_LIMIT),
     modifiedAt: metadata.modifiedAt ?? null,
   };
 }
@@ -107,12 +124,12 @@ function readWorkspaceNames(layout: unknown): string[] {
   return Object.keys(layout.workspaces).filter(isLayoutText);
 }
 
-function readWindows(layout: unknown): Array<{ monitor?: unknown }> {
+function readWindows(layout: unknown): Record<string, unknown>[] {
   if (!isRecord(layout)) {
     return [];
   }
 
-  const windows: Array<{ monitor?: unknown }> = [];
+  const windows: Record<string, unknown>[] = [];
 
   if (isRecord(layout.workspaces)) {
     for (const workspace of Object.values(layout.workspaces)) {
@@ -145,87 +162,36 @@ function readStickyEntries(layout: unknown): unknown[] {
   return layout.sticky;
 }
 
-export function validateLayoutSummary(value: unknown): string[] {
-  if (!isRecord(value)) {
-    return ['layout summary must be an object'];
-  }
+export function isLayoutSummary(value: unknown): value is LayoutSummary {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    (value.revision === null ||
+      (typeof value.revision === 'string' && value.revision.length > 0)) &&
+    (value.path === undefined || typeof value.path === 'string') &&
+    isNonNegativeInteger(value.windowCount) &&
+    isNonNegativeInteger(value.stickyCount) &&
+    isStringArray(value.workspaces) &&
+    validPreview(value.workspaces, value.workspaceCount) &&
+    Array.isArray(value.monitors) &&
+    value.monitors.every(isNonNegativeInteger) &&
+    validPreview(value.monitors, value.monitorCount) &&
+    typeof value.valid === 'boolean' &&
+    isStringArray(value.errors) &&
+    isStringArray(value.missingWorkspaces) &&
+    validPreview(value.missingWorkspaces, value.missingWorkspaceCount) &&
+    value.missingWorkspaceCount <= value.workspaceCount &&
+    Array.isArray(value.missingMonitors) &&
+    value.missingMonitors.every(isNonNegativeInteger) &&
+    validPreview(value.missingMonitors, value.missingMonitorCount) &&
+    value.missingMonitorCount <= value.monitorCount &&
+    (value.modifiedAt === null || Number.isFinite(value.modifiedAt))
+  );
+}
 
-  const errors: string[] = [];
-
-  if (
-    value.revision !== null &&
-    (typeof value.revision !== 'string' || !value.revision)
-  ) {
-    errors.push('layout summary.revision must be a nonempty string or null');
-  }
-
-  if (typeof value.name !== 'string') {
-    errors.push('layout summary.name must be a string');
-  }
-
-  if (!isNonNegativeInteger(value.windowCount)) {
-    errors.push('layout summary.windowCount must be a non-negative integer');
-  }
-
-  if (!isNonNegativeInteger(value.workspaceCount)) {
-    errors.push('layout summary.workspaceCount must be a non-negative integer');
-  }
-
-  if (!isNonNegativeInteger(value.stickyCount)) {
-    errors.push('layout summary.stickyCount must be a non-negative integer');
-  }
-
-  if (
-    !Array.isArray(value.workspaces) ||
-    !value.workspaces.every((name) => typeof name === 'string')
-  ) {
-    errors.push('layout summary.workspaces must contain strings');
-  }
-
-  if (
-    !Array.isArray(value.monitors) ||
-    !value.monitors.every(isNonNegativeInteger)
-  ) {
-    errors.push('layout summary.monitors must contain non-negative integers');
-  }
-
-  if (typeof value.valid !== 'boolean') {
-    errors.push('layout summary.valid must be a boolean');
-  }
-
-  if (
-    !Array.isArray(value.errors) ||
-    !value.errors.every((error) => typeof error === 'string')
-  ) {
-    errors.push('layout summary.errors must contain strings');
-  }
-
-  if (
-    !Array.isArray(value.missingWorkspaces) ||
-    !value.missingWorkspaces.every((name) => typeof name === 'string')
-  ) {
-    errors.push('layout summary.missingWorkspaces must contain strings');
-  }
-
-  if (
-    !Array.isArray(value.missingMonitors) ||
-    !value.missingMonitors.every(isNonNegativeInteger)
-  ) {
-    errors.push(
-      'layout summary.missingMonitors must contain non-negative integers',
-    );
-  }
-
-  if (value.path !== undefined && typeof value.path !== 'string') {
-    errors.push('layout summary.path must be a string when present');
-  }
-
-  if (
-    value.modifiedAt !== null &&
-    (typeof value.modifiedAt !== 'number' || !Number.isFinite(value.modifiedAt))
-  ) {
-    errors.push('layout summary.modifiedAt must be a number or null');
-  }
-
-  return errors;
+function validPreview(values: unknown[], count: unknown): count is number {
+  return (
+    isNonNegativeInteger(count) &&
+    values.length === Math.min(count, TARGET_PREVIEW_LIMIT)
+  );
 }

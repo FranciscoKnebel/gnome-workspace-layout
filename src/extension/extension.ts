@@ -1,8 +1,15 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { assertRemapWorkspaces } from '../shared/workspace-names.js';
+import { layoutEnvironment } from '../shared/layout-summary.js';
 import { LAYOUT_SCHEMA_ID } from '../shared/layout.js';
-import { overviewResult, readLayoutResult } from '../shared/dbus-responses.js';
+import {
+  listLayoutsResult,
+  readLayoutResult,
+  readLayoutFailure,
+  statusResult,
+} from '../shared/dbus-responses.js';
 import { applyLayout } from './apply-service.js';
 import { BUS_NAME, DBUS_XML, OBJECT_PATH } from './constants.js';
 import {
@@ -12,24 +19,17 @@ import {
 } from './capture-service.js';
 import { layoutAccess } from './layout-file.js';
 import { listLayouts } from './layout-list.js';
-import {
-  layoutEnvironment,
-  type LayoutSummary,
-} from '../shared/layout-summary.js';
-import { deleteLayout, readLayout } from './layout-store.js';
+import { deleteLayout, readLayout, updateLayout } from './layout-store.js';
 import { OperationGate } from './operation-gate.js';
 import { layoutsDir } from './paths.js';
-import {
-  operationFailure,
-  result,
-  type OperationResult,
-} from '../shared/result.js';
+import { result, type OperationResult } from '../shared/result.js';
 import { runtimeStatus } from './status-service.js';
 import {
   cancelWindowWaits,
   enableWindowWaits,
   getMonitorCount,
   getWorkspaceCount,
+  getWorkspaceNames,
 } from './shell.js';
 
 export default class WorkspaceLayoutExtension extends Extension {
@@ -150,12 +150,61 @@ export default class WorkspaceLayoutExtension extends Extension {
     }));
   }
 
+  ListLayoutsAsync(_parameters: [], invocation: any): Promise<void> {
+    return this.listPage(invocation, null);
+  }
+
+  ListLayoutsAfterAsync([after]: [string], invocation: any): Promise<void> {
+    return this.listPage(invocation, after);
+  }
+
+  private listPage(invocation: any, after: string | null): Promise<void> {
+    return this.reply(
+      invocation,
+      async () => {
+        const page = await listLayouts(
+          layoutEnvironment(runtimeStatus()),
+          this.fileRequests,
+          after,
+        );
+        return listLayoutsResult(page);
+      },
+      (error) => listLayoutsResult(undefined, [String(error)]),
+    );
+  }
+
+  UpdateLayoutAsync(
+    [name, layout, revision, expectedWorkspaces]: [
+      string,
+      string,
+      string,
+      string[],
+    ],
+    invocation: any,
+  ): Promise<void> {
+    return this.runGated(invocation, async () => {
+      const checkDestinations = () => {
+        if (expectedWorkspaces.length > 0) {
+          assertRemapWorkspaces(expectedWorkspaces, getWorkspaceNames());
+        }
+      };
+      checkDestinations();
+      const path = await updateLayout(
+        name,
+        layout,
+        revision,
+        checkDestinations,
+        this.fileRequests,
+      );
+      return result([], [`Updated ${path}`]);
+    });
+  }
+
   ReadLayoutAsync([name]: [string], invocation: any): Promise<void> {
     return this.reply(
       invocation,
-      async () =>
-        readLayoutResult((await readLayout(name, this.fileRequests)).layout),
-      (error) => readLayoutResult(null, [String(error)]),
+      async () => readLayoutResult(await readLayout(name, this.fileRequests)),
+      (error) => readLayoutFailure([String(error)]),
     );
   }
 
@@ -169,23 +218,10 @@ export default class WorkspaceLayoutExtension extends Extension {
     });
   }
 
-  GetOverviewAsync(_parameters: [], invocation: any): Promise<void> {
-    const requests = this.fileRequests;
-    return this.reply(
-      invocation,
-      async () => {
-        const status = runtimeStatus();
-        const environment = layoutEnvironment(status);
-        const layouts: LayoutSummary[] = [];
-        let after: string | null = null;
-        do {
-          const page = await listLayouts(environment, requests, after);
-          layouts.push(...page.layouts);
-          after = page.nextAfter;
-        } while (after !== null);
-        return overviewResult(status, layouts);
-      },
-      (error) => overviewResult(null, [], [String(error)]),
+  GetStatus(): string {
+    return this.runRead(
+      () => statusResult(runtimeStatus()),
+      (error) => statusResult(null, [String(error)]),
     );
   }
 
@@ -215,19 +251,13 @@ export default class WorkspaceLayoutExtension extends Extension {
 
   private runRead(
     factory: () => OperationResult,
-    fallback: (error: unknown) => OperationResult = operationFailure,
+    fallback: (error: unknown) => OperationResult = (error) =>
+      result([String(error)], []),
   ): string {
-    return JSON.stringify(this.withFallback(factory, fallback));
-  }
-
-  private withFallback(
-    factory: () => OperationResult,
-    fallback: (error: unknown) => OperationResult,
-  ): OperationResult {
     try {
-      return factory();
+      return JSON.stringify(factory());
     } catch (error) {
-      return fallback(error);
+      return JSON.stringify(fallback(error));
     }
   }
 }

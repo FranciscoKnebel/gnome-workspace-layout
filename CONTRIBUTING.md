@@ -25,6 +25,12 @@ This runs linting, formatting checks, TypeScript type checks, tests, and the bui
 
 ## Local Testing
 
+On a graphical session with GJS, GTK 4, libadwaita and `dbus-run-session`,
+run the optional integration tests with `npm run test:gjs`. These use a
+temporary configuration directory and private session bus to exercise editor
+widgets, file conflicts, asynchronous listing and cancellation. They do not
+require an installed extension.
+
 Build and install the extension, CLI, and schema for the current user:
 
 ```bash
