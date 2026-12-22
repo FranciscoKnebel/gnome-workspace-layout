@@ -4,7 +4,7 @@ This repository contains a GNOME Shell extension and CLI named Workspace Layout.
 
 ## Operating Context
 
-- Target platform: Fedora/GNOME Wayland, initially GNOME Shell 50.
+- Target platform: Fedora/GNOME Wayland, GNOME Shell 45 to 51.
 - Public extension name: `Workspace Layout`.
 - Technical name and CLI command: `workspace-layout`.
 - GNOME extension UUID: `workspace-layout@franciscoknebel.com`.
@@ -30,7 +30,7 @@ npm run lint
 ## Architecture Guardrails
 
 - Do not use X11 tools such as `wmctrl` or `xdotool` for core behavior. GNOME Wayland window manipulation must happen inside the GNOME Shell extension.
-- Keep GNOME-specific Shell APIs in `src/extension/` and GNOME preferences APIs in `src/prefs/`; neither layer belongs in `src/cli/` or `src/shared/`.
+- Keep GNOME-specific APIs in `src/extension/`.
 - Keep Node.js APIs in `src/cli/`.
 - Put testable, environment-independent behavior in `src/shared/`.
 - Keep layout schema changes synchronized across TypeScript types, validator code, `schema/workspace-layout.schema.json`, docs, and tests.

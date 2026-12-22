@@ -202,3 +202,46 @@ it('drops file forwarding when the group only has field codes', () => {
     }),
   ).toBe('flatpak run org.gnome.TextEditor');
 });
+
+it('discards groups containing only directory codes', () => {
+  expect(
+    buildLaunchCommand({
+      execLine: 'flatpak run --file-forwarding app @@ %D @@ @@u %U @@',
+    }),
+  ).toBe('flatpak run app');
+});
+
+it('retains literal forwarding and escaped percentages in mixed groups', () => {
+  expect(
+    buildLaunchCommand({
+      execLine:
+        'flatpak run --file-forwarding app @@ %D @@ @@ "/a  b/50%%" %F @@',
+    }),
+  ).toBe('flatpak run --file-forwarding app @@ "/a  b/50%" @@');
+});
+
+it.each(['example', 'flatpak run app'])(
+  'delegates quoted field codes in %s to the desktop launcher',
+  (command) => {
+    const exec = command + ' --profile="Work %U Test"';
+    expect(
+      buildLaunchCommand({
+        appId: 'org.example.App.desktop',
+        desktopFile:
+          '[Desktop Entry]\nActions=new-window;\n[Desktop Action new-window]\nExec=' +
+          exec,
+      }),
+    ).toBe("gtk-launch 'org.example.App'");
+  },
+);
+
+it('preserves quoted forwarding markers around literal paths', () => {
+  const execLine =
+    'flatpak run --file-forwarding app "@@" "/path/My Notes.txt" "@@"';
+  expect(buildLaunchCommand({ execLine })).toBe(execLine);
+});
+
+it('preserves application arguments that resemble launcher options', () => {
+  const execLine = 'flatpak run app -- --file-forwarding';
+  expect(buildLaunchCommand({ execLine })).toBe(execLine);
+});

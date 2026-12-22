@@ -1,8 +1,8 @@
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
-import { workspaceLayoutPaths } from '../shared/paths.js';
-import type { RuntimeStatus } from '../shared/status.js';
+import { workspaceLayoutPaths } from '../../shared/paths.js';
+import type { RuntimeStatus } from '../../shared/status.js';
 import { RowGroup, singleLine } from './ui.js';
 
 type StatusPageOptions = {
@@ -88,6 +88,7 @@ export class StatusPage {
     connectionRow.add_suffix(this.refreshButton);
 
     const fallbackPaths = workspaceLayoutPaths(
+      GLib.get_home_dir(),
       GLib.get_user_config_dir(),
       GLib.get_user_data_dir(),
     );
