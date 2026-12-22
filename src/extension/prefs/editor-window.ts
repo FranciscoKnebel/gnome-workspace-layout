@@ -1,6 +1,6 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import { copyLayout } from '../shared/copy.js';
+import { copyLayout } from '../../shared/copy.js';
 import {
   editorPosition,
   editorRect,
@@ -12,17 +12,17 @@ import {
   type EditorHandle,
   type EditorRect,
   type EditorTarget,
-} from '../shared/layout-editor.js';
+} from '../../shared/layout-editor.js';
 import {
   withEditorMonitor,
   withEditorPosition,
-} from '../shared/layout-transform.js';
+} from '../../shared/layout-transform.js';
 import type {
   LayoutFile,
   PositionPreset,
   WindowPosition,
-} from '../shared/layout.js';
-import type { MonitorStatus, RuntimeStatus } from '../shared/status.js';
+} from '../../shared/layout.js';
+import type { MonitorStatus, RuntimeStatus } from '../../shared/status.js';
 import type { ExtensionClient } from './client.js';
 import {
   canvasHandleRadius,
@@ -397,6 +397,7 @@ export class EditorWindow {
   }
 
   private save(): void {
+    if (!this.form.commitFields()) return;
     const response = this.options.client.saveSetup(
       JSON.stringify({ ...this.layout, name: this.options.name }),
       true,

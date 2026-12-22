@@ -13,7 +13,7 @@ It can also contain top-level sticky windows that are global to all workspaces.
 
 ## Layout Name
 
-The file stem and `name` field of a layout. It must be 1 to 64 characters, cannot
+The file stem and `name` field of a layout. It must be 1 to 64 Unicode scalar values, cannot
 start or end with whitespace, cannot be `.` or `..`, and cannot contain path
 separators or control characters.
 
@@ -45,8 +45,10 @@ happen inside the extension over D-Bus.
 
 ## Workspace
 
-A GNOME workspace identified by its existing display name. The extension validates
-that every workspace referenced by a layout already exists.
+A GNOME workspace identified by its existing display name. The extension reads
+the name configured in GNOME and validates that every workspace referenced by a
+layout already exists. Layouts captured by older versions may use the fallback
+names `Workspace 1`, `Workspace 2`, and so on; those names remain accepted.
 
 ## Monitor Index
 
