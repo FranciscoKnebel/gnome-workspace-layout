@@ -1,8 +1,7 @@
 import Adw from 'gi://Adw';
-import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
-import { workspaceLayoutPaths } from '../../shared/paths.js';
 import type { RuntimeStatus } from '../../shared/status.js';
+import { userPaths } from '../paths.js';
 import { RowGroup, singleLine } from './ui.js';
 
 type StatusPageOptions = {
@@ -87,13 +86,7 @@ export class StatusPage {
     this.refreshButton.connect('clicked', this.options.onRefresh);
     connectionRow.add_suffix(this.refreshButton);
 
-    const fallbackPaths = workspaceLayoutPaths(
-      GLib.get_home_dir(),
-      GLib.get_user_config_dir(),
-      GLib.get_user_data_dir(),
-    );
-    const layoutsDirectory = status?.layoutsDir ?? fallbackPaths.layoutsDir;
-    const schemaPath = status?.schemaPath ?? fallbackPaths.schemaPath;
+    const { layoutsDir: layoutsDirectory, schemaPath } = status ?? userPaths();
 
     const layoutsRow = new Adw.ActionRow({
       title: 'Layouts folder',

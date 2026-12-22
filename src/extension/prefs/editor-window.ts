@@ -11,8 +11,9 @@ import {
   type EditorTarget,
 } from '../../shared/layout-editor.js';
 import { EditorDraft } from '../../shared/editor-draft.js';
-import type { LayoutFile, WindowPosition } from '../../shared/layout.js';
+import type { WindowPosition } from '../../shared/layout.js';
 import type { MonitorStatus, RuntimeStatus } from '../../shared/status.js';
+import { WindowRequests } from './window-requests.js';
 import type { ExtensionClient } from './client.js';
 import {
   canvasHandleRadius,
@@ -27,14 +28,14 @@ import {
   buildMonitorDropdown,
   setMonitorSelection,
 } from './monitor-widgets.js';
-import { showResult } from './ui.js';
+import type { LayoutSnapshot } from '../../shared/dbus-responses.js';
+import { confirmDestructive, showResult } from './ui.js';
 
 type EditorWindowOptions = {
   parentWindow: any;
   client: ExtensionClient;
   status: RuntimeStatus;
-  layout: LayoutFile;
-  name: string;
+  snapshot: LayoutSnapshot;
   onSaved: () => void;
 };
 
@@ -46,12 +47,14 @@ type DragState = {
 export class EditorWindow {
   private readonly options: EditorWindowOptions;
   private readonly window: any;
+  private readonly requests: WindowRequests;
   private readonly drawing: any;
   private readonly monitors: MonitorStatus[];
   private readonly viewDropdown: any;
   private readonly form: EditorForm;
   private readonly windowList: EditorWindowList;
   private readonly saveButton: any;
+  private source: LayoutSnapshot;
   private draft: EditorDraft;
   private monitor: MonitorStatus;
   private selectedIndex: number | null = null;
@@ -65,16 +68,22 @@ export class EditorWindow {
     this.options = options;
     this.monitors = options.status.monitors;
     this.monitor = this.monitors[0];
-    this.draft = new EditorDraft(this.options.layout);
+    this.source = options.snapshot;
+    this.draft = new EditorDraft(this.source.layout);
 
     this.window = new Adw.Window({
-      title: `Edit ${this.options.layout.name}`,
+      title: `Edit ${this.source.layout.name}`,
       default_width: 1100,
       default_height: 720,
     });
     this.window.set_transient_for(options.parentWindow);
     this.window.set_modal(true);
     this.window.set_destroy_with_parent(true);
+    this.requests = new WindowRequests(this.window, (busy) => {
+      this.window.set_sensitive(!busy);
+      this.saveButton.set_label(busy ? 'Saving...' : 'Save layout');
+    });
+
     const toolbar = new Adw.ToolbarView();
     const header = new Adw.HeaderBar();
     const cancelButton = new Gtk.Button({ label: 'Cancel' });
@@ -320,23 +329,50 @@ export class EditorWindow {
   }
 
   private revert(): void {
-    this.draft = new EditorDraft(this.options.layout);
+    this.draft = new EditorDraft(this.source.layout);
     this.monitor = this.monitors[0];
     this.renderSelection(null);
   }
 
-  private save(): void {
-    if (!this.form.commitFields()) return;
-    const response = this.options.client.saveSetup(
-      JSON.stringify({ ...this.draft.layout, name: this.options.name }),
-      true,
-    );
-    if (!response.ok) {
-      showResult(this.window, 'Could not save layout', response);
+  private async save(): Promise<void> {
+    if (!this.form.commitFields()) {
       return;
     }
+    const response = await this.requests.run(() =>
+      this.options.client.updateLayout(
+        this.source.layout.name,
+        this.draft.layout,
+        this.source.revision,
+      ),
+    );
+    if (!response) return;
+
+    if (!response.ok) {
+      confirmDestructive(
+        this.window,
+        'Could not save layout',
+        `${response.errors.join('\n')}\n\nReloading from disk discards your unsaved edits.`,
+        'Reload from disk',
+        () => this.reload(),
+      );
+      return;
+    }
+
     this.window.destroy();
     this.options.onSaved();
     showResult(this.options.parentWindow, 'Layout updated', response);
+  }
+
+  private async reload(): Promise<void> {
+    const response = await this.requests.run(() =>
+      this.options.client.readLayout(this.source.layout.name),
+    );
+    if (!response) return;
+    if (!response.ok) {
+      showResult(this.window, 'Could not reload layout', response);
+      return;
+    }
+    this.source = response;
+    this.revert();
   }
 }

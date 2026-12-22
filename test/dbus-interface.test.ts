@@ -36,12 +36,15 @@ describe('D-Bus preferences methods', () => {
     expect(inputTypes('ApplyChecked')).toEqual(['s', 's', 'as', 'au']);
   });
 
-  it('reads and deletes layouts for the preferences window', () => {
+  it('lists and reads layouts for the preferences window', () => {
+    expect(inputTypes('ListLayouts')).toEqual([]);
+    expect(inputTypes('ListLayoutsAfter')).toEqual(['s']);
     expect(inputTypes('ReadLayout')).toEqual(['s']);
-    expect(inputTypes('DeleteLayout')).toEqual(['s', 's']);
+    expect(inputTypes('UpdateLayout')).toEqual(['s', 's', 's', 'as']);
   });
 
-  it('reports status and layouts together for the preferences refresh', () => {
-    expect(inputTypes('GetOverview')).toEqual([]);
+  it('deletes a layout by name and reports runtime status', () => {
+    expect(inputTypes('DeleteLayout')).toEqual(['s', 's']);
+    expect(inputTypes('GetStatus')).toEqual([]);
   });
 });

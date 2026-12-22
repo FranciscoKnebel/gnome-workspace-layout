@@ -24,7 +24,7 @@ stem matches the JSON `name`. This keeps edits bound to the file that was opened
 ## Layout Revision
 
 An opaque version combining the Gio file identity (`id::file`), its ETag and a
-checksum of its contents. Delete sends it back to detect both
+checksum of its contents. Edit, Remap and Delete send it back to detect both
 in-place edits and replacements, even when the timestamp stays the same. The revision travels over
 D-Bus and stays out of the layout JSON. The extension also checks the inode
 change time during a read. This time is local to the read because moving a
@@ -44,8 +44,14 @@ The extension reports the paths and any failure to complete recovery.
 ## Layout Summary
 
 The read-only description of a saved layout used by the preferences window. It
-reports window, workspace, and sticky counts plus validity, missing workspaces,
-missing monitors, file path, and modification time.
+reports window, workspace, monitor and sticky window counts plus validity,
+missing workspaces, missing monitors, file path, and modification time.
+Each destination list previews up to eight entries. Counts include all entries.
+Only the full layout supplies workspace names for remapping. The time and revision
+come from the same open file, even if its JSON is invalid. If the file cannot
+be read, the summary shows the directory entry's time and has no revision.
+When validation stops at the diagnostic limit, the summary
+reports the error and omits window and workspace details.
 
 ## Visual Editor
 
@@ -75,7 +81,8 @@ happen inside the extension over D-Bus.
 
 ## Workspace
 
-A GNOME workspace identified by its configured name. Capture requires unique names. Capture handles keys such as `constructor` and `__proto__` literally. Apply and
+A GNOME workspace identified by its configured name. Capture and remapping require
+unique names. Capture handles keys such as `constructor` and `__proto__` literally. Apply and
 preflight resolve configured names first, then legacy `Workspace N` keys by
 one-based index. A duplicate exact match is ambiguous and prevents fallback.
 
@@ -139,11 +146,10 @@ to keep in the layout. Selection changes the saved file, not the live windows.
 ## Capture Preview
 
 A snapshot of eligible windows returned by the extension without saving a file.
-The interactive setup wizard displays and filters this snapshot; it does not
-recapture windows after the user makes a selection.
-
-A preview can hold up to 32 MiB of compact layout JSON. The saved file still
-has a 1 MiB limit.
+Preferences keeps one selection across all pages of the preview. Both the
+interactive setup wizard and Preferences filter the original snapshot. The
+extension accepts up to 32 MiB of compact layout JSON in a preview, including
+the launch command for each window. The saved file still has a 1 MiB limit.
 
 ## Apply
 
@@ -160,13 +166,17 @@ window.
 ## Preflight
 
 The review shown before applying a layout. It reports missing workspaces and
-monitors and offers to remap workspaces first or to apply anyway.
+monitors and offers to remap workspaces first or to apply anyway. The extension
+checks the file revision, workspace names and monitor indices again before
+launching windows from the preferences window.
 
 ## Workspace Remap
 
 The operation that maps each missing workspace name referenced by a layout to a
 current GNOME workspace and rewrites the layout file in place. Windows from two
-source names mapped to the same workspace are merged.
+source names mapped to the same workspace are merged. Each page shares the same
+list of destinations. Choices refer to complete workspace names. The current names must
+remain unique and unchanged while the dialog is open.
 
 ## Doctor
 

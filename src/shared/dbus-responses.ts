@@ -1,11 +1,10 @@
 import type { LayoutFile } from './layout.js';
 import { validateLayout } from './layout.js';
-import { validateLayoutSummary } from './layout-summary.js';
-import type { LayoutSummary } from './layout-summary.js';
-import { isRecord } from './objects.js';
+import { isLayoutSummary } from './layout-summary.js';
+import { LAYOUT_PAGE_SIZE, type LayoutPage } from './layout-page.js';
 import { isOperationResult, result, type OperationResult } from './result.js';
 import type { RuntimeStatus } from './status.js';
-import { validateStatus } from './status.js';
+import { isRuntimeStatus } from './status.js';
 
 export type CapturePreview = OperationResult & {
   // The original CLI wizard predates tagged D-Bus replies.
@@ -13,17 +12,21 @@ export type CapturePreview = OperationResult & {
   layout?: LayoutFile;
 };
 
+export type ListLayoutsResponse = OperationResult &
+  LayoutPage & {
+    kind: 'ListLayouts';
+  };
+
 export type LayoutSnapshot = { layout: LayoutFile; revision: string };
 
-export type ReadLayoutResponse = OperationResult & {
-  kind: 'ReadLayout';
-  layout: LayoutFile | null;
-};
+export type ReadLayoutResponse = OperationResult & { kind: 'ReadLayout' } & (
+    | ({ ok: true } & LayoutSnapshot)
+    | { ok: false; layout: null; revision: null }
+  );
 
-export type OverviewResponse = OperationResult & {
-  kind: 'GetOverview';
+export type StatusResponse = OperationResult & {
+  kind: 'GetStatus';
   status: RuntimeStatus | null;
-  layouts: LayoutSummary[];
 };
 
 export function capturePreviewResult(
@@ -38,29 +41,47 @@ export function capturePreviewResult(
   };
 }
 
-export function readLayoutResult(
-  layout: LayoutFile | null,
+export function listLayoutsResult(
+  page: LayoutPage = { layouts: [], nextAfter: null },
   errors: string[] = [],
-  messages: string[] = [],
-): ReadLayoutResponse {
+): ListLayoutsResponse {
   return {
-    ...result(errors, messages),
-    kind: 'ReadLayout',
-    layout,
+    ...result(errors, []),
+    kind: 'ListLayouts',
+    ...page,
   };
 }
 
-export function overviewResult(
+export function readLayoutResult(snapshot: LayoutSnapshot): ReadLayoutResponse {
+  return {
+    ...snapshot,
+    ok: true,
+    kind: 'ReadLayout',
+    errors: [],
+    messages: [],
+  };
+}
+
+export function readLayoutFailure(errors: string[]): ReadLayoutResponse {
+  return {
+    ok: false,
+    kind: 'ReadLayout',
+    errors,
+    messages: [],
+    layout: null,
+    revision: null,
+  };
+}
+
+export function statusResult(
   status: RuntimeStatus | null,
-  layouts: LayoutSummary[] = [],
   errors: string[] = [],
   messages: string[] = [],
-): OverviewResponse {
+): StatusResponse {
   return {
     ...result(errors, messages),
-    kind: 'GetOverview',
+    kind: 'GetStatus',
     status,
-    layouts,
   };
 }
 
@@ -77,30 +98,41 @@ export function isCapturePreview(
   );
 }
 
+export function isListLayoutsResponse(
+  value: unknown,
+): value is ListLayoutsResponse {
+  return (
+    isOperationResult(value) &&
+    value.kind === 'ListLayouts' &&
+    Array.isArray(value.layouts) &&
+    value.layouts.length <= LAYOUT_PAGE_SIZE &&
+    value.layouts.every(isLayoutSummary) &&
+    (value.ok || value.layouts.length === 0) &&
+    (value.nextAfter === null ||
+      (value.layouts.length === LAYOUT_PAGE_SIZE &&
+        value.nextAfter === value.layouts.at(-1)?.name))
+  );
+}
+
 export function isReadLayoutResponse(
   value: unknown,
+  name?: string,
 ): value is ReadLayoutResponse {
   return (
     isOperationResult(value) &&
     value.kind === 'ReadLayout' &&
-    'layout' in value &&
-    (value.layout === null ||
-      (isRecord(value.layout) &&
-        validateLayout(value.layout).errors.length === 0))
+    (value.ok
+      ? typeof value.revision === 'string' &&
+        value.revision.length > 0 &&
+        validateLayout(value.layout, name).errors.length === 0
+      : value.layout === null && value.revision === null)
   );
 }
 
-export function isOverviewResponse(value: unknown): value is OverviewResponse {
-  if (!isOperationResult(value) || value.kind !== 'GetOverview') {
-    return false;
-  }
-
-  const statusValid =
-    value.status === null ||
-    (isRecord(value.status) && validateStatus(value.status).length === 0);
-  const layoutsValid =
-    Array.isArray(value.layouts) &&
-    value.layouts.every((layout) => validateLayoutSummary(layout).length === 0);
-
-  return statusValid && layoutsValid;
+export function isStatusResponse(value: unknown): value is StatusResponse {
+  return (
+    isOperationResult(value) &&
+    value.kind === 'GetStatus' &&
+    (value.ok ? isRuntimeStatus(value.status) : value.status === null)
+  );
 }

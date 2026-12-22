@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LayoutFile } from '../src/shared/layout.js';
 import { remapLayoutWorkspaces } from '../src/shared/layout-transform.js';
-import {
-  summarizeLayout,
-  validateLayoutSummary,
-} from '../src/shared/layout-summary.js';
-import {
-  isOverviewResponse,
-  overviewResult,
-} from '../src/shared/dbus-responses.js';
+import { summarizeLayout } from '../src/shared/layout-summary.js';
 
 const environment = {
   workspaces: ['Dev', 'Chat'],
@@ -16,6 +9,52 @@ const environment = {
 };
 
 describe('summarizeLayout', () => {
+  it('bounds the list response for 65 layouts with a near-limit workspace name', () => {
+    const name = 'w'.repeat(1_040_000);
+    const layout = { name: 'A', workspaces: { [name]: { windows: [] } } };
+    const missing = summarizeLayout(layout, environment);
+    const bytes = Buffer.byteLength(JSON.stringify(missing), 'utf8');
+    expect(65 * bytes).toBeLessThan(64 * 1024);
+    expect(missing.valid).toBe(true);
+    expect(missing.missingWorkspaceCount).toBe(1);
+    expect(missing.missingWorkspaces[0]).toMatch(/\.\.\.$/);
+    const present = summarizeLayout(layout, {
+      ...environment,
+      workspaces: [name],
+    });
+    expect(present.missingWorkspaceCount).toBe(0);
+    expect(Object.keys(layout.workspaces)[0]).toBe(name);
+  });
+
+  it('counts all destinations before limiting each preview independently', () => {
+    const entries = Array.from(
+      { length: 40 },
+      (_, monitor) =>
+        [
+          'Desk ' + monitor,
+          { windows: [{ monitor, command: 'app', position: 'full' }] },
+        ] as const,
+    );
+    const layout = { name: 'Many', workspaces: Object.fromEntries(entries) };
+    const summary = summarizeLayout(layout, {
+      workspaces: entries.slice(0, 29).map(([name]) => name),
+      monitors: Array.from({ length: 25 }, (_, index) => index),
+    });
+    expect(summary).toMatchObject({
+      windowCount: 40,
+      workspaceCount: 40,
+      monitorCount: 40,
+      missingWorkspaceCount: 11,
+      missingMonitorCount: 15,
+    });
+    expect(summary.workspaces).toHaveLength(8);
+    expect(summary.monitors).toHaveLength(8);
+    expect(summary.missingWorkspaces[0]).toBe('Desk 29');
+    expect(summary.missingMonitors[0]).toBe(25);
+    expect(summary.missingWorkspaces).toHaveLength(8);
+    expect(summary.missingMonitors).toHaveLength(8);
+  });
+
   it('keeps truncated invalid files visible without scanning entries again', () => {
     const windows = Array(32).fill(null);
     Object.defineProperty(windows, 30, {
@@ -356,79 +395,20 @@ describe('remapLayoutWorkspaces', () => {
     ]);
     expect(Object.hasOwn(Object.prototype, 'windows')).toBe(false);
   });
-});
-
-describe('validateLayoutSummary', () => {
-  const summary = summarizeLayout(
-    {
-      name: 'trabalho',
-      workspaces: {
-        Dev: {
-          windows: [{ command: 'editor', monitor: 0, position: 'left' }],
-        },
-      },
+  it.each(['__proto__', 'constructor', 'toString'])(
+    'merges into and remaps a literal workspace named %s',
+    (name) => {
+      const target = remapLayoutWorkspaces(layout, new Map([['Dev', name]]));
+      const merged = remapLayoutWorkspaces(
+        target,
+        new Map([['Workspace 2', name]]),
+      );
+      expect(Object.hasOwn(merged.workspaces, name)).toBe(true);
+      expect(
+        merged.workspaces[name].windows.map((window) => window.command),
+      ).toEqual(['editor', 'terminal']);
+      const restored = remapLayoutWorkspaces(merged, new Map([[name, 'Dev']]));
+      expect(restored.workspaces.Dev).toEqual(merged.workspaces[name]);
     },
-    environment,
-    { name: 'trabalho', modifiedAt: 1700000000 },
   );
-
-  it('accepts a generated summary', () => {
-    expect(validateLayoutSummary(summary)).toEqual([]);
-  });
-
-  it('rejects a malformed modification time', () => {
-    expect(
-      validateLayoutSummary({ ...summary, modifiedAt: 'yesterday' }),
-    ).toContain('layout summary.modifiedAt must be a number or null');
-  });
-
-  it('rejects a summary with the wrong workspace types', () => {
-    expect(validateLayoutSummary({ ...summary, workspaces: [1, 2] })).toContain(
-      'layout summary.workspaces must contain strings',
-    );
-  });
-});
-
-describe('isOverviewResponse', () => {
-  it('rejects an overview with an invalid summary', () => {
-    expect(
-      isOverviewResponse({
-        ok: true,
-        errors: [],
-        messages: [],
-        kind: 'GetOverview',
-        status: null,
-        layouts: [{ name: 1 }],
-      }),
-    ).toBe(false);
-  });
-});
-
-describe('isOverviewResponse round trip', () => {
-  it('accepts a generated overview', () => {
-    const summary = summarizeLayout(
-      {
-        name: 'trabalho',
-        workspaces: {
-          Dev: {
-            windows: [{ command: 'editor', monitor: 0, position: 'left' }],
-          },
-        },
-      },
-      environment,
-      { name: 'trabalho', modifiedAt: 1700000000 },
-    );
-    const response = overviewResult(
-      {
-        monitors: [{ index: 0, x: 0, y: 0, width: 1920, height: 1080 }],
-        workspaces: [{ index: 0, name: 'Dev', active: true }],
-        activeWorkspaceIndex: 0,
-        layoutsDir: '/layouts',
-        schemaPath: '/schema.json',
-      },
-      [summary],
-    );
-
-    expect(isOverviewResponse(response)).toBe(true);
-  });
 });

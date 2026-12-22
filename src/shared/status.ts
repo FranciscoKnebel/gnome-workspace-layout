@@ -22,40 +22,20 @@ export type RuntimeStatus = {
   schemaPath: string;
 };
 
-export function validateStatus(value: unknown): string[] {
-  if (!isRecord(value)) {
-    return ['status must be an object'];
-  }
-
-  const errors: string[] = [];
-
-  if (!Array.isArray(value.monitors) || !value.monitors.every(isMonitor)) {
-    errors.push('status.monitors must contain valid monitor entries');
-  }
-
-  if (
-    !Array.isArray(value.workspaces) ||
-    !value.workspaces.every(isWorkspace)
-  ) {
-    errors.push('status.workspaces must contain valid workspace entries');
-  }
-
-  if (!isNonNegativeInteger(value.activeWorkspaceIndex)) {
-    errors.push('status.activeWorkspaceIndex must be a non-negative integer');
-  }
-
-  if (typeof value.layoutsDir !== 'string') {
-    errors.push('status.layoutsDir must be a string');
-  }
-
-  if (typeof value.schemaPath !== 'string') {
-    errors.push('status.schemaPath must be a string');
-  }
-
-  return errors;
+export function isRuntimeStatus(value: unknown): value is RuntimeStatus {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.monitors) &&
+    value.monitors.every(isMonitor) &&
+    Array.isArray(value.workspaces) &&
+    value.workspaces.every(isWorkspace) &&
+    isNonNegativeInteger(value.activeWorkspaceIndex) &&
+    typeof value.layoutsDir === 'string' &&
+    typeof value.schemaPath === 'string'
+  );
 }
 
-function isMonitor(value: unknown): boolean {
+function isMonitor(value: unknown): value is MonitorStatus {
   return (
     isRecord(value) &&
     isNonNegativeInteger(value.index) &&
@@ -68,12 +48,9 @@ function isMonitor(value: unknown): boolean {
   );
 }
 
-function isWorkspace(value: unknown): boolean {
-  if (!isRecord(value)) {
-    return false;
-  }
-
+function isWorkspace(value: unknown): value is WorkspaceStatus {
   return (
+    isRecord(value) &&
     isNonNegativeInteger(value.index) &&
     typeof value.name === 'string' &&
     typeof value.active === 'boolean'

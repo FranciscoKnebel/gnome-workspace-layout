@@ -1,8 +1,14 @@
 // Run via npm run test:gjs. GTK widgets are created without presenting windows.
+import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import { checkDesktopEntries } from './desktop-entry.gjs.mjs';
+import { checkPreferencesPages } from './preferences-pages.gjs.mjs';
 import { MAX_LAYOUT_BYTES } from '../src/shared/layout.js';
+import { LAYOUT_PAGE_SIZE } from '../src/shared/layout-page.js';
+import { listLayoutsResult } from '../src/shared/dbus-responses.js';
+import { WorkspaceLayoutApp } from '../src/extension/prefs/app.js';
+import { EditorWindow } from '../src/extension/prefs/editor-window.js';
 import { layoutPath, layoutsDir, schemaUri } from '../src/extension/paths.js';
 import {
   readLayoutFile,
@@ -50,6 +56,9 @@ if (GLib.getenv('WORKSPACE_LAYOUT_TEST_LEGACY_GIO') === '1') {
   GLib.mkdir = undefined;
 }
 await checkDesktopEntries(isolated);
+Adw.init();
+
+const monitor = { index: 0, x: 0, y: 0, width: 1920, height: 1080 };
 const layout = {
   name: 'Test',
   workspaces: {
@@ -72,15 +81,194 @@ check(
   'Unforced capture replaced an existing file',
 );
 const snapshot = await readLayout(layout.name);
-await updateLayout(
-  layout.name,
-  JSON.stringify({
-    ...layout,
-    sticky: [{ command: 'new', monitor: 0, position: 'full' }],
-  }),
-  snapshot.revision,
+const parentWindow = new Adw.PreferencesWindow();
+const editor = new EditorWindow({
+  parentWindow,
+  status: { monitors: [monitor] },
+  snapshot,
+  client: {
+    updateLayout: async (name, edited, revision) => {
+      await updateLayout(name, JSON.stringify(edited), revision);
+      return { ok: true, errors: [], messages: [] };
+    },
+  },
+  onSaved: () => {},
+});
+
+editor.setSelection(0);
+const width = editor.form.entries.width;
+width.set_text('49.5');
+editor.setSelection(1);
+check(
+  editor.draft.layout.workspaces.Dev.windows[0].position.width === 0.495,
+  'Changing selection lost a pending field',
 );
+check(
+  editor.form.monitorDropdown.get_selected() === 1,
+  'Missing monitor should show a placeholder',
+);
+editor.form.monitorDropdown.set_selected(0);
+check(editor.visible.length === 2, 'Could not reassign the missing monitor');
+
+editor.setSelection(0);
+editor.onDragBegin(100, 100);
+editor.onDragUpdate(5, 0);
+editor.onDragUpdate(50, 0);
+editor.onDragEnd();
+check(
+  editor.selectedIndex === 0 &&
+    editor.draft.layout.workspaces.Ops.windows[0].position === 'left',
+  'Dragging moved the overlapping window instead of the selected one',
+);
+const moved = editor.draft.layout.workspaces.Dev.windows[0].position;
+check(
+  moved.x === 50 / 1920 && moved.width === 0.495,
+  'Drag snapped a custom width or accumulated offsets',
+);
+width.set_text('25');
+editor.onDragBegin(800, 200);
+editor.onDragUpdate(10, 0);
+editor.onDragEnd();
+const narrowed = editor.draft.layout.workspaces.Dev.windows[0].position;
+check(
+  editor.selectedIndex === 0 &&
+    Math.abs(narrowed.x - 60 / 1920) < 1e-9 &&
+    narrowed.width === 0.25 &&
+    editor.draft.layout.workspaces.Ops.windows[0].position === 'left',
+  'Committing pending width changed the window under the pointer',
+);
+editor.setSelection(1);
+width.set_text('bad');
+editor.setSelection(0);
+editor.onDragBegin(100, 100);
+editor.form.presetDropdown.set_selected(1);
+await editor.save();
+check(
+  editor.selectedIndex === 1 &&
+    editor.drag === null &&
+    width.get_text() === 'bad',
+  'Invalid input was discarded',
+);
+check(
+  (await readLayout(layout.name)).revision === snapshot.revision,
+  'Invalid form was saved',
+);
+width.set_text('35');
+await editor.save();
 const current = await readLayout(layout.name);
+check(
+  current.layout.workspaces.Ops.windows[0].position.width === 0.35,
+  'Save lost a pending field',
+);
+const app = new WorkspaceLayoutApp(parentWindow);
+check(!app.requests.pending, 'The app started a request before attach');
+app.status = { monitors: [monitor, { ...monitor, index: 3 }] };
+app.client.getStatus = async () => ({
+  ok: true,
+  status: {
+    monitors: [monitor],
+    workspaces: [{ name: 'Dev' }, { name: 'Ops' }],
+  },
+});
+app.client.readLayout = async () => ({ ok: true, ...snapshot });
+const fresh = await app.readCurrentLayout(layout.name);
+check(
+  fresh?.status?.monitors.length === 1 &&
+    fresh.snapshot.layout.name === layout.name,
+  'Editor used the monitor list cached before disconnection',
+);
+let applied = 0;
+let warning;
+
+app.applyLayout = () => {
+  applied++;
+};
+app.showPreflightDialog = (summary) => {
+  warning = summary;
+};
+await app.onApply(layout.name);
+check(
+  applied === 0 && warning?.missingMonitors[0] === 3,
+  'Apply bypassed confirmation after a monitor was disconnected',
+);
+app.client.readLayout = async () => ({ ok: true, ...current });
+await app.onApply(layout.name);
+check(
+  applied === 1,
+  'Apply ignored the current layout with all monitors available',
+);
+parentWindow.destroy();
+
+async function checkLayoutPages() {
+  const names = Array.from(
+    { length: LAYOUT_PAGE_SIZE },
+    (_, index) => 'Extra' + index,
+  );
+  for (const name of names) {
+    GLib.file_set_contents(
+      layoutPath(name),
+      JSON.stringify({ name, workspaces: {} }),
+    );
+  }
+  const window = new Adw.PreferencesWindow();
+  const browser = new WorkspaceLayoutApp(window);
+  browser.client.getStatus = async () => ({
+    ok: false,
+    status: null,
+    errors: ['Offline'],
+  });
+  browser.client.listLayouts = async (after) =>
+    listLayoutsResult(
+      await listLayouts(
+        { workspaces: ['Dev', 'Ops'], monitors: [0] },
+        new Gio.Cancellable(),
+        after,
+      ),
+    );
+  const refresh = browser.refresh.bind(browser);
+  let loading;
+  browser.refresh = (...args) => (loading = refresh(...args));
+  async function navigate(label) {
+    const button = browser.layoutsPage.actionButtons.find(
+      (button) => button.get_label() === label,
+    );
+    check(button?.get_sensitive(), 'Missing page button ' + label);
+    button.emit('clicked');
+    await loading;
+  }
+  // Attach only after installing the mock client. Wait for the initial page
+  // before driving the capture and pagination controls.
+  browser.attach();
+  check(loading, 'Attaching the app did not start the initial refresh');
+  await loading;
+  const capture = browser.capturePage;
+  capture.nameRow.set_text(layout.name);
+  check(
+    capture.nameStatusRow.get_subtitle().includes('Preview'),
+    'Name on another page shown as new',
+  );
+  await navigate('Next');
+  check(
+    capture.nameStatusRow.get_subtitle().includes('already exists'),
+    'Last entry not found',
+  );
+  check(browser.layoutsPage.applyButtons.length === 1, 'Wrong last page size');
+  await navigate('Previous');
+  check(
+    browser.layoutsPage.applyButtons.length === LAYOUT_PAGE_SIZE,
+    'Previous did not restore the first page',
+  );
+  for (const name of names) GLib.unlink(layoutPath(name));
+  await browser.refresh();
+  check(
+    browser.layoutsPage.applyButtons.length === 1 && capture.completeList,
+    'Refresh kept stale pages',
+  );
+  window.destroy();
+}
+
+await checkLayoutPages();
+await checkPreferencesPages(monitor);
 
 let conflict = false;
 try {

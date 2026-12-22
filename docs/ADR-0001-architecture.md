@@ -37,12 +37,13 @@ D-Bus client for listing layouts, previewing and saving captures, remapping
 workspaces, applying layouts, editing window positions, and reading runtime
 status. The preferences process never manipulates GNOME windows directly. The
 editor renders windows as monitor-relative rectangles and reuses the existing
-position format.
+position format. Edit and Remap pass the file revision from
+`ReadLayout` to `UpdateLayout` for conflict detection. The revision stays out
+of the layout format. `SaveSetup` handles capture selections.
 
 Layouts are stored as one JSON file per layout in
 `~/.config/workspace-layout/layouts/<name>.json`. They point to an installed JSON
 Schema at `~/.local/share/workspace-layout/schema/workspace-layout.schema.json`.
-
 Content reads are asynchronous and restricted to regular files. New layouts and edits
 are staged on the same filesystem as the destination. The extension calls
 GNU `ln` with literal paths because GJS lacks a binding for `link(2)`. This

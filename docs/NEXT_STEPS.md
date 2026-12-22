@@ -7,10 +7,9 @@ last manual GNOME session, and the remaining product decisions.
 
 ## Current State
 
-- `npm run check` passes with 14 test files and 111 tests. Linting, Prettier,
-  TypeScript, tests, and builds complete without AJV warnings.
+- `npm run check` runs linting, Prettier, TypeScript, tests, and builds.
 - `npm run package:release` produces a validated extension ZIP containing
-  `extension.js` and `metadata.json` at the root.
+  `extension.js`, `prefs.js`, and `metadata.json` at the root.
 - CI builds and validates release artifacts in addition to running the normal
   checks.
 - The last recorded install had the expected `data_home_t` SELinux context.
@@ -67,7 +66,7 @@ did not install the extension or modify live layouts/windows.
 The release script now packages extension files at the ZIP root and invokes a
 pure validator that checks:
 
-- Required root `extension.js` and `metadata.json` files.
+- Required root `extension.js`, `prefs.js`, and `metadata.json` files.
 - Expected UUID, non-empty name and description, positive integer version, and
   non-empty `shell-version` array.
 - Absence of source, tests, dependencies, build scripts, package manifests, and
@@ -198,8 +197,6 @@ Implementation plan:
    ambiguous matches, minimized/sticky transitions, and preservation of unrelated
    windows. Repeat the relevant cases in a real GNOME session.
 
-Prioritize this work before the preferences UI.
-
 ### Release Tag Validation
 
 The release workflow compares the requested tag exactly with
@@ -208,12 +205,9 @@ prerelease rules, or additional version sources are introduced.
 
 ### Preferences UI
 
-Build a preferences UI only after launch behavior is stable and the remaining
-GNOME checks pass. Define whether it edits layouts, configures defaults, invokes
-setup/apply, or combines those responsibilities before implementation.
-
-Packaging validation must allow legitimate future `prefs.js`, schemas, styles,
-icons, and resources.
+The preferences UI ships in `prefs.js`. Complete the
+[manual preferences checks](INTERACTIVE_SETUP.md#manual-preferences-validation)
+on the target GNOME Shell before release.
 
 ## Useful Commands
 

@@ -59,17 +59,22 @@ gnome-extensions prefs workspace-layout@franciscoknebel.com
 
 The window has three pages:
 
-- **Layouts** lists every saved layout with its window/workspace counts, validity,
-  missing workspaces or monitors, and file path. Each layout exposes separate
-  Apply, Remap, Edit, Open, and Delete actions. The page updates after capture,
-  remap, edit, delete, or a manual refresh.
+- **Layouts** shows up to 128 saved layouts at a time. Use Previous and Next to
+  browse them. Each entry shows its window and workspace counts, validity,
+  missing destinations and file path. Previews show up to eight destinations
+  per list and shorten long names. Remap and Apply use the full names.
+  Apply, Remap, Edit, Open, and Delete are separate actions. Capture, remap,
+  edit, delete and manual refresh return the list to the first page.
 - **Capture** reads the current arrangement, previews the windows found, and lets
   you uncheck windows before saving. It does not close, move, or minimize live
   windows. Capture is preview-first: nothing is written until Save layout.
 - **Status** shows the D-Bus connection, the layouts folder, the installed JSON
   Schema, the current named workspaces, and monitor geometry.
 
-The editor shows up to 50 windows per page. Switching pages keeps your edits.
+Capture, Edit and Remap show up to 50 items per page. Previous and Next keep
+your changes. Capture starts with all windows checked and saves the selection
+across all pages. Long window labels are shortened for display only.
+
 The visual editor opens from the Edit action on a saved layout. The canvas
 shows rectangles for windows on the current page and selected monitor. Selecting
 a monitor jumps to its first window if none are on the current page. Changing
@@ -91,20 +96,56 @@ from their saved size.
 The editor and Apply round each dimension to at least one pixel while keeping the
 original percentages in the file. Rounding keeps rectangles that fit inside
 the monitor visible even at the bottom-right corner. Revert restores the
-layout as it was when you opened it.
+layout as it was when you opened or last reloaded it.
+
+Apply checks the saved file and current destinations when you click it. If
+workspaces or monitors are missing, you can cancel or apply the remaining
+windows. If the file or the list of destinations changes while you decide,
+the extension stops before opening any windows. Click Apply again to review
+the new arrangement. Apply reports a missing workspace once, including
+the number of skipped windows when several share it. Long workspace names
+can be abbreviated in window lists and messages. Matching and saving always
+use the full name.
 
 Apply only launches and positions windows created by that apply run. It does not
 rearrange windows that are already open, exactly like the CLI.
+
+Apply and Capture show up to six result entries in Preferences, each up to
+256 characters. If details are shortened or omitted, the summary shows the
+totals. Choose **Copy details** to copy all original messages and errors,
+including complete recovery paths. The CLI retains the full result.
 
 When a layout references a workspace that no longer exists, the Layouts page
 reports it as missing and offers **Remap**. Remap maps each missing workspace name
 to a current workspace and rewrites the layout file in place. If two old names map
 to the same current workspace, their windows are merged in their existing order.
+Give each current workspace a unique name before remapping. If the available
+workspaces change while the dialog is open, reopen Remap and choose again.
+Save remap takes you to the first missing choice if a page is incomplete.
+The numbers distinguish rows even when shortened names look alike.
+
+If the file has changed since you opened Edit or Remap, saving fails and keeps
+the newer file intact. In Edit, choose Cancel to keep working or Reload from
+disk to discard your edits and load the current file. For Remap, close the
+dialog and reopen it to start from the latest version.
 
 Delete checks that the file still matches the version listed in Layouts.
 If another process replaced the file, review the refreshed list and confirm
-deletion again. This protects files with invalid JSON and replacements that
-retain the original contents and modification time.
+deletion again. This also protects files with invalid JSON. Edit, Remap and
+Delete all require a fresh revision after a file is replaced, even if a copy
+has the same contents and modification time.
+
+If another program claims the same name during Edit, Remap or Delete, check
+the recovery paths in the error message before retrying. The extension keeps
+the other program's file in place. A private directory can hold `original.json`
+for the original file and `new.json` for the edit you submitted. Both files
+remain available if the other program blocks publication and restoration of
+the original. This also covers writes through a file that was already open
+when the change started.
+If the original changes while being copied, the extension retries once. If
+the copy is still unstable, it stays in the private directory. Check any
+reported partial copy before using it. Changes made through an open file
+after the last check cannot be recovered automatically.
 
 ### CLI
 
