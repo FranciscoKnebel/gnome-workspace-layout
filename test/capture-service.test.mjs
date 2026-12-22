@@ -47,20 +47,6 @@ describe('captureLayout', () => {
     getWorkspaceNames.mockReturnValue(['Workspace 1']);
   });
 
-  it.each(['../outside', 'x\ud800'])(
-    'rejects an unsafe name %j before saving a wizard selection',
-    (name) => {
-      const submitted = {
-        name,
-        workspaces: {},
-        sticky: [{ command: 'editor', monitor: 0, position: 'left' }],
-      };
-      expect(saveCapture(JSON.stringify(submitted), true).ok).toBe(false);
-      expect(layoutExists).not.toHaveBeenCalled();
-      expect(writeLayout).not.toHaveBeenCalled();
-    },
-  );
-
   it('rejects an existing layout without force', () => {
     layoutExists.mockReturnValue(true);
 

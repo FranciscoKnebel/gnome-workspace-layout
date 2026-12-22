@@ -4,6 +4,7 @@ import Shell from 'gi://Shell';
 import type { Rect } from '../shared/geometry.js';
 import { buildLaunchCommand } from '../shared/launch-command.js';
 import type { LayoutWindow } from '../shared/layout.js';
+import type { MonitorStatus, WorkspaceStatus } from '../shared/status.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
 import { unmaximizeWindow } from './window-maximize.js';
 import {
@@ -29,33 +30,23 @@ export function getWindows(): any[] {
 }
 
 export function findWorkspaceByName(name: string): any | null {
-  const workspaces = getWorkspaces();
-  const workspaceIndex = findWorkspaceIndex(
-    workspaces.map((workspace) => getWorkspaceName(workspace)),
-    name,
-  );
-
-  return workspaceIndex === null ? null : workspaces[workspaceIndex];
+  const index = findWorkspaceIndex(getWorkspaceNames(), name);
+  return index === null
+    ? null
+    : global.workspace_manager.get_workspace_by_index(index);
 }
 
 export function getWorkspaceNames(): string[] {
-  return getWorkspaces().map((workspace) => getWorkspaceName(workspace));
+  return Array.from(
+    { length: getWorkspaceCount() },
+    (_, index) =>
+      Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index),
+  );
 }
 
 export function getWorkspaceName(workspace: any): string {
   const index = workspace.index();
   return Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index);
-}
-
-function getWorkspaces(): any[] {
-  const manager = global.workspace_manager;
-  const workspaces: any[] = [];
-
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    workspaces.push(manager.get_workspace_by_index(index));
-  }
-
-  return workspaces;
 }
 
 export function getActiveWorkspaceIndex(): number {
@@ -67,6 +58,28 @@ export function getMonitorRect(index: number): Rect | null {
     return null;
   }
   return rectToPlain(global.display.get_monitor_geometry(index));
+}
+
+export function getMonitors(): MonitorStatus[] {
+  const monitors: MonitorStatus[] = [];
+
+  for (let index = 0; index < getMonitorCount(); index += 1) {
+    const rect = getMonitorRect(index);
+    if (rect !== null) {
+      monitors.push({ index, ...rect });
+    }
+  }
+
+  return monitors;
+}
+
+export function getWorkspaces(): WorkspaceStatus[] {
+  const activeIndex = getActiveWorkspaceIndex();
+  return getWorkspaceNames().map((name, index) => ({
+    index,
+    name,
+    active: index === activeIndex,
+  }));
 }
 
 export function windowKey(window: any): string {

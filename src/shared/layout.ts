@@ -248,6 +248,10 @@ function isPosition(position: unknown): position is WindowPosition {
     return POSITION_PRESETS.includes(position as PositionPreset);
   }
 
+  return isRelativeRect(position);
+}
+
+export function isRelativeRect(position: unknown): position is RelativeRect {
   if (!isRecord(position)) {
     return false;
   }
