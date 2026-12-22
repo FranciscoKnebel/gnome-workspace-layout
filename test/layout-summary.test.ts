@@ -16,6 +16,28 @@ const environment = {
 };
 
 describe('summarizeLayout', () => {
+  it('keeps truncated invalid files visible without scanning entries again', () => {
+    const windows = Array(32).fill(null);
+    Object.defineProperty(windows, 30, {
+      get() {
+        throw new Error('summary scanned the invalid list');
+      },
+    });
+    const summary = summarizeLayout(
+      { name: 'Broken', workspaces: { Dev: { windows } } },
+      environment,
+      { name: 'Broken', revision: 'old' },
+    );
+    expect(summary).toMatchObject({
+      name: 'Broken',
+      valid: false,
+      revision: 'old',
+      windowCount: 0,
+      workspaces: [],
+    });
+    expect(summary.errors.at(-1)).toContain('truncated');
+  });
+
   it('counts windows, workspaces, sticky windows, and available targets', () => {
     const summary = summarizeLayout(
       {

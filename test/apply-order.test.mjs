@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   makeStickyWindow: vi.fn(),
 }));
 vi.mock('../src/extension/layout-store.js', () => ({
-  readLayout: mocks.readLayout,
+  readLayout: () => ({ layout: mocks.readLayout(), revision: 'test' }),
 }));
 vi.mock('../src/extension/shell.js', () => ({
   ...mocks,
@@ -58,6 +58,7 @@ it('waits for each created window before launching the next and applying sticky 
       return created;
     });
   const pending = applyLayout('test');
+  await Promise.resolve();
   expect(mocks.launchAndWaitForNewWindow).toHaveBeenCalledOnce();
   expect(mocks.placeWindow).not.toHaveBeenCalled();
   complete(created);

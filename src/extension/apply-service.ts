@@ -1,7 +1,11 @@
 import { resolvePosition } from '../shared/geometry.js';
 import { windowDisplayName, workspaceDisplayName } from '../shared/display.js';
 import { planApplication, type LaunchTarget } from '../shared/apply-plan.js';
-import { layoutEnvironment } from '../shared/layout-summary.js';
+import {
+  layoutEnvironment,
+  sameLayoutEnvironment,
+  type ApplyPreflight,
+} from '../shared/layout-summary.js';
 import { runtimeStatus } from './status-service.js';
 import { readLayout } from './layout-store.js';
 import type { OperationResult } from '../shared/result.js';
@@ -21,14 +25,29 @@ const APPLY_BATCH_SIZE = 32;
 
 export async function applyLayout(
   name: string,
+  preflight?: Omit<ApplyPreflight, 'name'>,
   cancellable: any = null,
 ): Promise<OperationResult> {
   const errors: string[] = [];
   const messages: string[] = [];
 
   try {
-    const layout = readLayout(name);
+    const { layout, revision } = await readLayout(name, cancellable);
+    if (cancellable?.is_cancelled())
+      return result(['Layout application cancelled.'], []);
     const environment = layoutEnvironment(runtimeStatus());
+    if (
+      preflight &&
+      (preflight.revision !== revision ||
+        !sameLayoutEnvironment(preflight.environment, environment))
+    ) {
+      return result(
+        [
+          'The layout, workspaces or monitors changed. Review the layout and try Apply again.',
+        ],
+        [],
+      );
+    }
 
     let processed = 0;
     for (const step of planApplication(layout, environment)) {

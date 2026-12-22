@@ -7,9 +7,7 @@ const { readLayout, launch, timers, removeSource, names } = vi.hoisted(() => ({
   timers: new Map(),
   removeSource: vi.fn(),
 }));
-vi.mock('../src/extension/layout-store.js', () => ({
-  readLayout: () => readLayout().layout,
-}));
+vi.mock('../src/extension/layout-store.js', () => ({ readLayout }));
 vi.mock('gi://Meta', () => ({
   default: { prefs_get_workspace_name: (index) => names[index] },
 }));
@@ -110,7 +108,7 @@ describe('applying a named layout', () => {
     globalThis.setTimeout(() => {
       cancelled = true;
     }, 0);
-    const response = await applyLayout('test', {
+    const response = await applyLayout('test', undefined, {
       is_cancelled: () => cancelled,
     });
     expect(response.errors[0]).toContain('App not found');
@@ -121,6 +119,34 @@ describe('applying a named layout', () => {
     expect(timers.size).toBe(0);
     expect(removeSource).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { revision: 'older', workspaces: ['Code', 'G&G'], monitors: [0] },
+    { revision: 'current', workspaces: ['Code', 'Web'], monitors: [0] },
+    { revision: 'current', workspaces: ['Code', 'G&G'], monitors: [0, 1] },
+  ])(
+    'rejects a stale preferences confirmation before launching anything %j',
+    async ({ revision, workspaces, monitors }) => {
+      readLayout.mockReturnValue({
+        revision: 'current',
+        layout: {
+          name: 'test',
+          workspaces: {
+            Code: {
+              windows: [{ appId: 'app.desktop', monitor: 0, position: 'left' }],
+            },
+          },
+        },
+      });
+      const response = await applyLayout('test', {
+        revision,
+        environment: { workspaces, monitors },
+      });
+      expect(response.ok).toBe(false);
+      expect(response.errors[0]).toContain('changed');
+      expect(launch).not.toHaveBeenCalled();
+    },
+  );
 
   async function applyWhileWaiting(
     change,
@@ -164,7 +190,10 @@ describe('applying a named layout', () => {
         throw new Error('unexpected second launch');
       });
     enableWindowWaits();
-    const response = await applyLayout('test');
+    const response = await applyLayout('test', {
+      revision: 'current',
+      environment: { workspaces: [...names], monitors: [0] },
+    });
     return { response, created };
   }
 

@@ -61,7 +61,8 @@ The interface is `com.franciscoknebel.WorkspaceLayout` at object path
 - `SaveSetup(layout: s, force: b)` accepts the selected layout serialized as JSON
   and returns the usual JSON `ok`, `errors`, and `messages`. The extension parses
   and validates the selection, rejects zero selected windows, checks overwrite
-  protection again, and writes using the existing atomic layout store.
+  protection again and creates the file exclusively unless forced. A forced
+  replacement publishes a complete file.
 
 Preview takes the window snapshot before reading any desktop entries. The
 extension resolves each application once per capture. It reads a regular
@@ -76,14 +77,16 @@ If a layout appears after preview, saving without `--force` still rejects the
 overwrite. With `--force`, confirmation authorizes replacing the file at save
 time, without a backup or merge.
 
-The preferences window uses three additional methods:
+The extension exposes four additional methods for Preferences.
 
 - `ReadLayout(name: s)` returns the parsed `layout` for remapping.
-- `DeleteLayout(name: s)` removes one layout file.
+- `DeleteLayout(name: s, revision: s)` removes the listed version of a layout.
+- `ApplyChecked(name: s, revision: s, workspaces: as, monitors: au)` verifies
+  the layout and its destinations before launch.
 - `GetOverview()` returns `status` and `layouts` in one call. The status includes
   monitors, workspaces, the active workspace index, the layouts directory, and
   the schema path. Each summary includes counts, validity, missing workspaces and
-  monitors, file path, and modification time.
+  monitors, file path, modification time and revision.
 
 `ReadLayout` and `GetOverview` are read-only and remain available while another
 operation runs. `DeleteLayout` and `SaveSetup` use the operation gate. Layout

@@ -79,11 +79,11 @@ export class ExtensionClient {
     );
   }
 
-  deleteLayout(name: string): OperationResult {
+  deleteLayout(name: string, revision: string): OperationResult {
     return this.requestTyped(
       'DeleteLayout',
-      's',
-      [name],
+      'ss',
+      [name, revision],
       isOperationResult,
       (errors) => result(errors, []),
       'The extension returned an invalid result.',

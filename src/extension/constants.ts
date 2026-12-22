@@ -11,6 +11,13 @@ export const DBUS_XML = `
       <arg type="s" name="name" direction="in" />
       <arg type="s" name="result" direction="out" />
     </method>
+    <method name="ApplyChecked">
+      <arg type="s" name="name" direction="in" />
+      <arg type="s" name="revision" direction="in" />
+      <arg type="as" name="workspaces" direction="in" />
+      <arg type="au" name="monitors" direction="in" />
+      <arg type="s" name="result" direction="out" />
+    </method>
     <method name="Setup">
       <arg type="s" name="name" direction="in" />
       <arg type="b" name="includeMinimized" direction="in" />
@@ -41,6 +48,7 @@ export const DBUS_XML = `
     </method>
     <method name="DeleteLayout">
       <arg type="s" name="name" direction="in" />
+      <arg type="s" name="revision" direction="in" />
       <arg type="s" name="result" direction="out" />
     </method>
     <method name="GetOverview">

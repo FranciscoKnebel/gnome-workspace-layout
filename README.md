@@ -17,7 +17,10 @@ external X11 tools such as `wmctrl` or `xdotool`.
 - Node.js 22 or newer. Node.js 24+ is preferred for development.
 - `npm`.
 - `gdbus`, available on typical GNOME/Fedora installs.
-- Linux with `/proc/self/fd` and GioUnix for reading desktop entries.
+- Linux with `/proc/self/fd` and GioUnix for reading layout and desktop files.
+- GNU Coreutils `/usr/bin/ln` and a layout directory on a filesystem that
+  supports hard links. The extension uses them to publish completed files
+  without overwriting another process's changes.
 - `zip`, `unzip`, and `tar` when building release artifacts.
 
 ## Install For Development
@@ -96,6 +99,11 @@ When a layout references a workspace that no longer exists, the Layouts page
 reports it as missing and offers **Remap**. Remap maps each missing workspace name
 to a current workspace and rewrites the layout file in place. If two old names map
 to the same current workspace, their windows are merged in their existing order.
+
+Delete checks that the file still matches the version listed in Layouts.
+If another process replaced the file, review the refreshed list and confirm
+deletion again. This protects files with invalid JSON and replacements that
+retain the original contents and modification time.
 
 ### CLI
 
@@ -182,7 +190,8 @@ indicates when more errors were omitted.
 
 Save layouts as UTF-8. If Layouts reports a decoding error, reopen the file
 with the correct encoding in a text editor and convert it to UTF-8. Apply,
-Edit and Remap refuse files with invalid bytes. Delete remains available.
+Edit and Remap refuse files with invalid bytes. Delete remains available
+after you confirm the listed version.
 
 Use valid Unicode in all strings, including workspace names. JSON escapes
 that produce a NUL (`\u0000`) or an unpaired surrogate (such as `\ud800` on its
@@ -193,7 +202,9 @@ are supported.
 Layout names must fit in 250 UTF-8 bytes so that the file name fits in 255
 bytes with `.json`. For example, 62 four-byte emoji followed by `ab` fit.
 Adding a 63rd four-byte emoji in place of `ab` exceeds the limit. The CLI and
-preferences check the name before starting a capture.
+preferences check the name before starting a capture. Layouts skips directory
+entries whose file names GNOME cannot decode. Rename such files to a valid
+UTF-8 name that matches the JSON `name` to make them visible.
 
 When editing JSON by hand, keep the `name` field equal to the file name without
 `.json`. For example, `trabalho.json` must contain `"name": "trabalho"`. A mismatch
