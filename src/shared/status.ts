@@ -1,8 +1,4 @@
-import {
-  isNonNegativeFiniteNumber,
-  isNonNegativeInteger,
-  isRecord,
-} from './objects.js';
+import { isNonNegativeInteger, isRecord } from './objects.js';
 
 export type WorkspaceStatus = {
   index: number;
@@ -60,12 +56,15 @@ export function validateStatus(value: unknown): string[] {
 }
 
 function isMonitor(value: unknown): boolean {
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  return ['index', 'x', 'y', 'width', 'height'].every((key) =>
-    isNonNegativeFiniteNumber(value[key]),
+  return (
+    isRecord(value) &&
+    isNonNegativeInteger(value.index) &&
+    Number.isInteger(value.x) &&
+    Number.isInteger(value.y) &&
+    isNonNegativeInteger(value.width) &&
+    value.width > 0 &&
+    isNonNegativeInteger(value.height) &&
+    value.height > 0
   );
 }
 
