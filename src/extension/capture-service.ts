@@ -5,13 +5,13 @@ import type {
   LayoutFile,
   LayoutWindow,
   WindowMatch,
-  WorkspaceLayout,
 } from '../shared/layout.js';
 import {
   assertLayout,
   layoutWindowsInApplyOrder,
   validateLayout,
   validateLayoutName,
+  WorkspaceAccumulator,
 } from '../shared/layout.js';
 import type { OperationResult } from '../shared/result.js';
 import { result } from '../shared/result.js';
@@ -75,12 +75,8 @@ export function previewCapture(
       );
     }
 
-    const workspaces = new Map<string, WorkspaceLayout>();
-    const layout: LayoutFile = {
-      $schema: schemaUri(),
-      name,
-      workspaces: {},
-    };
+    const workspaces = new WorkspaceAccumulator();
+    const sticky: LayoutWindow[] = [];
 
     for (const window of getWindows()) {
       if (window.skip_taskbar || (!includeMinimized && window.minimized)) {
@@ -93,18 +89,20 @@ export function previewCapture(
       }
 
       if (isStickyWindow(window)) {
-        layout.sticky ??= [];
-        layout.sticky.push(entry);
+        sticky.push(entry);
         continue;
       }
 
       const workspaceName = getWorkspaceName(window.get_workspace());
-      const workspace = workspaces.get(workspaceName) ?? { windows: [] };
-      workspace.windows.push(entry);
-      workspaces.set(workspaceName, workspace);
+      workspaces.add(workspaceName, [entry]);
     }
 
-    layout.workspaces = Object.fromEntries(workspaces);
+    const layout: LayoutFile = {
+      $schema: schemaUri(),
+      name,
+      workspaces: workspaces.toRecord(),
+      ...(sticky.length > 0 ? { sticky } : {}),
+    };
 
     if (replacing && errors.length > 0) {
       return capturePreviewResult(undefined, errors, messages);
