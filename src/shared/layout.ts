@@ -56,6 +56,11 @@ export type LayoutFile = {
   $schema?: string;
   name: string;
   sticky?: LayoutWindow[];
+  /**
+   * Keys are configured GNOME workspace names. Layouts captured before
+   * configured-name support can still use the legacy `Workspace N` fallback
+   * names; both forms are accepted when applying a layout.
+   */
   workspaces: Record<string, WorkspaceLayout>;
 };
 
@@ -90,6 +95,8 @@ export function validateLayoutName(name: string): string[] {
 
   if (/[/\\\p{Cc}]/u.test(name)) {
     errors.push('name must not contain path separators or control characters');
+  } else if (/[\uD800-\uDFFF]/u.test(name)) {
+    errors.push('name must contain valid Unicode characters');
   }
 
   return errors;
@@ -280,6 +287,10 @@ function isPosition(position: unknown): position is WindowPosition {
     return POSITION_PRESETS.includes(position as PositionPreset);
   }
 
+  return isRelativeRect(position);
+}
+
+export function isRelativeRect(position: unknown): position is RelativeRect {
   if (!isRecord(position)) {
     return false;
   }

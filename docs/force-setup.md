@@ -10,9 +10,9 @@ for installed clients and routes the two methods to `captureLayout` with an
 explicit false/true force flag.
 
 Without force, an existing name is rejected before capture or writing. With
-force, the complete validated capture replaces the file: old workspaces, sticky
-entries and optional fields are not merged, and no backup is created. A failed
-or incomplete forced capture preserves the previous file.
+force, the complete validated capture replaces the file without merging old
+workspaces, sticky entries or optional fields. No backup is created. Capture
+errors before publication leave the previous file intact.
 
 Automated tests cover new names with either force value, existing names with
 and without force, replacement without retained old entries, incomplete capture,

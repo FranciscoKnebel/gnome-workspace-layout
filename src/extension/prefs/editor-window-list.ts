@@ -1,6 +1,6 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
-import type { EditorTarget } from '../shared/layout-editor.js';
+import type { EditorTarget } from '../../shared/layout-editor.js';
 import { RowGroup, singleLine } from './ui.js';
 
 export class EditorWindowList {
