@@ -1,5 +1,5 @@
 import cairo from 'cairo';
-import type { EditorRect } from '../shared/layout-editor.js';
+import type { EditorRect } from '../../shared/layout-editor.js';
 import { singleLine } from './ui.js';
 
 export type CanvasEntry = {
@@ -146,6 +146,7 @@ function drawHandles(
   const y = offsetY + rect.y * scale;
   const rectWidth = rect.width * scale;
   const rectHeight = rect.height * scale;
+  cr.setLineWidth(1);
   const points = [
     [x, y],
     [x + rectWidth / 2, y],

@@ -6,6 +6,7 @@ type Window = { id: string; ready: boolean; pid?: number };
 function harness() {
   const existing: Window = { id: 'old', ready: true, pid: 42 };
   const windows = [existing];
+  const hidden: Window[] = [];
   let created: (window: Window) => void = () => {};
   let cancel = () => {};
   const disconnect = vi.fn();
@@ -13,6 +14,7 @@ function harness() {
   const launch = vi.fn(() => ({ pid: 42 }));
   const wait = () =>
     detectLaunchedWindow({
+      getExistingWindows: () => [...windows, ...hidden],
       getWindows: () => windows,
       key: (window: Window) => window.id,
       matches: (window, pid) => window.ready && window.pid === pid,
@@ -33,6 +35,7 @@ function harness() {
     });
   return {
     windows,
+    hidden,
     wait,
     launch,
     disconnect,
@@ -82,6 +85,43 @@ describe('asynchronous window detection', () => {
     target.ready = true;
     await vi.advanceTimersByTimeAsync(50);
     expect(await pending).toBe(target);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('excludes existing windows even if they only become eligible later', async () => {
+    const h = harness();
+    const old = { id: 'hidden', ready: false, pid: 42 };
+    h.hidden.push(old);
+    const pending = h.wait();
+    h.windows.push({ ...old, ready: true });
+    await vi.advanceTimersByTimeAsync(1150);
+    expect(await pending).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('checks identity once more at the end of the missed-signal grace period', async () => {
+    const h = harness();
+    const pending = h.wait();
+    const missed = { id: 'missed', ready: false, pid: 42 };
+    h.windows.push(missed);
+    await vi.advanceTimersByTimeAsync(1125);
+    missed.ready = true;
+    await vi.advanceTimersByTimeAsync(25);
+    expect(await pending).toBe(missed);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('only gives extra time to candidates first discovered at the deadline', async () => {
+    const h = harness();
+    const pending = h.wait();
+    const known = { id: 'known', ready: false, pid: 42 };
+    h.emit(known);
+    h.windows.push(known, { id: 'missed', ready: false, pid: 42 });
+    await vi.advanceTimersByTimeAsync(1000);
+    known.ready = true;
+    h.emit({ id: 'late', ready: true, pid: 42 });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(await pending).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
 
