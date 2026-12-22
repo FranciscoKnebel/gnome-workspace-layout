@@ -1,16 +1,21 @@
 import { detectPosition } from '../shared/geometry.js';
+import type { CapturePreview } from '../shared/capture.js';
 import type {
   LayoutFile,
   LayoutWindow,
   WindowMatch,
   WorkspaceLayout,
 } from '../shared/layout.js';
-import { validateLayout } from '../shared/layout.js';
+import {
+  assertLayout,
+  layoutWindowsInApplyOrder,
+  validateLayout,
+} from '../shared/layout.js';
+import type { OperationResult } from '../shared/result.js';
+import { result } from '../shared/result.js';
 import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
 import { layoutExists, writeLayout } from './layout-store.js';
 import { schemaUri } from './paths.js';
-import type { OperationResult } from './result.js';
-import { result } from './result.js';
 import {
   capturedWindowDetails,
   getMonitorRect,
@@ -25,6 +30,24 @@ export function captureLayout(
   includeMinimized: boolean,
   force: boolean,
 ): OperationResult {
+  const preview = previewCapture(name, includeMinimized, force);
+  if (preview.layout === undefined) {
+    return result(preview.errors, preview.messages);
+  }
+
+  try {
+    const path = writeLayout(name, preview.layout);
+    return result(preview.errors, [`Wrote ${path}`]);
+  } catch (error) {
+    return result([...preview.errors, String(error)], []);
+  }
+}
+
+export function previewCapture(
+  name: string,
+  includeMinimized: boolean,
+  force: boolean,
+): CapturePreview {
   const errors: string[] = [];
   const messages: string[] = [];
 
@@ -90,13 +113,38 @@ export function captureLayout(
       return result(errors, messages);
     }
 
-    const path = writeLayout(name, layout);
-    messages.push(`Wrote ${path}`);
+    return { ...result(errors, messages), layout };
   } catch (error) {
     errors.push(String(error));
   }
 
   return result(errors, messages);
+}
+
+export function saveCapture(
+  serializedLayout: string,
+  force: boolean,
+): OperationResult {
+  try {
+    const layout: unknown = JSON.parse(serializedLayout);
+    assertLayout(layout);
+    if (layoutWindowsInApplyOrder(layout).length === 0) {
+      return result(['Select at least one window.'], []);
+    }
+    if (layoutExists(layout.name) && !force) {
+      return result(
+        [
+          `Layout already exists: ${layout.name}. Use --force to replace it or choose another name.`,
+        ],
+        [],
+      );
+    }
+
+    const path = writeLayout(layout.name, layout);
+    return result([], [`Wrote ${path}`]);
+  } catch (error) {
+    return result([String(error)], []);
+  }
 }
 
 function captureWindow(window: any, errors: string[]): LayoutWindow | null {
