@@ -6,9 +6,9 @@ Accepted.
 
 ## Context
 
-The target environment is Fedora 44 with GNOME 50 on Wayland. The user wants a
-manual command that captures and reapplies layouts across named workspaces and
-indexed monitors. The layout must be editable as JSON and suitable for future
+The target environment is Fedora/GNOME Wayland with GNOME Shell 45 to 51. The
+user wants a manual command that captures and reapplies layouts across named
+workspaces and indexed monitors. The layout must be editable as JSON and suitable for future
 publication in the GNOME Extensions Store.
 
 Wayland prevents normal external scripts from controlling arbitrary application
@@ -61,7 +61,7 @@ keeps those final checks in the same turn of the Shell event loop.
 
 ## Initial Scope
 
-- GNOME Shell 50 only.
+- GNOME Shell 45 to 51.
 - No panel UI.
 - A preferences window for layout listing, capture selection, workspace remap,
   apply, visual position editing, and runtime status.

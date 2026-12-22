@@ -175,11 +175,14 @@ export class ExtensionClient {
         timeoutMs,
         null,
         (proxy: any, callResult: any) => {
+          let value: unknown;
           try {
-            onValue(parseRawReply(proxy.call_finish(callResult)));
+            value = parseRawReply(proxy.call_finish(callResult));
           } catch (error) {
             onError(error);
+            return;
           }
+          onValue(value);
         },
       );
     } catch (error) {

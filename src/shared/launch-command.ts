@@ -19,7 +19,7 @@ export function buildLaunchCommand(
   const flatpakExec =
     metadata.execLine ?? readDesktopEntryExec(metadata.desktopFile);
   if (flatpakExec !== undefined && isFlatpakRun(flatpakExec)) {
-    const command = sanitizeFlatpakExec(flatpakExec);
+    const command = sanitizeDesktopExec(flatpakExec);
     if (command !== undefined) return command;
   }
 
@@ -48,7 +48,8 @@ function isFlatpakRun(exec: string): boolean {
   return /^(?:\/usr\/bin\/)?flatpak\s+run(?:\s|$)/.test(exec);
 }
 
-function sanitizeFlatpakExec(exec: string): string | undefined {
+function desktopTokens(exec: string): string[] | undefined {
+  if (exec.includes('\\')) return undefined;
   // Do not remove marker-like text inside quoted browser/profile arguments.
   const tokens: string[] = [];
   let token = '';
@@ -66,42 +67,50 @@ function sanitizeFlatpakExec(exec: string): string | undefined {
   if (quote !== null) return undefined;
   if (token !== '') tokens.push(token);
 
-  const markers = ['@@', '@@u'];
-  const literalGroups: Array<[number, number]> = [];
+  return tokens;
+}
 
-  for (let index = 0; index < tokens.length; index += 1) {
-    if (!markers.includes(tokens[index])) {
+function sanitizeDesktopExec(exec: string): string | undefined {
+  const tokens = desktopTokens(exec);
+  if (!tokens) return undefined;
+
+  let launcherOptions = isFlatpakRun(exec);
+  const forwardingFlags = new Set<number>();
+  const kept: string[] = [];
+  let groupStart: number | undefined;
+  let hasLiteralForwarding = false;
+  for (const token of tokens) {
+    const argument = token.replace(/^(['"])(.*)\1$/su, '$2');
+    if (launcherOptions && kept.length >= 2) {
+      if (argument === '--file-forwarding') forwardingFlags.add(kept.length);
+      if (argument === '--' || !argument.startsWith('-'))
+        launcherOptions = false;
+    }
+    if (forwardingFlags.size && (argument === '@@' || argument === '@@u')) {
+      if (groupStart === undefined) {
+        groupStart = kept.length;
+        kept.push(token);
+      } else {
+        if (kept.length === groupStart + 1) kept.pop();
+        else {
+          hasLiteralForwarding = true;
+          kept.push(token);
+        }
+        groupStart = undefined;
+      }
       continue;
     }
-
-    const close = tokens.findIndex(
-      (value, position) => position > index && markers.includes(value),
-    );
-    if (close < 0) {
-      return undefined;
-    }
-
-    const enclosed = tokens.slice(index + 1, close);
-    if (enclosed.some((value) => !/^%[dfFmnNuUv]$/.test(value))) {
-      literalGroups.push([index, close]);
-    }
-    index = close;
+    // Remove only complete field arguments. Embedded substitutions need the
+    // desktop launcher, even when surrounded by spaces inside a quoted value.
+    if (/^%[dDfFmnNuUv]$/.test(token)) continue;
+    if (token.replaceAll('%%', '').includes('%')) return undefined;
+    kept.push(token.replaceAll('%%', '%'));
   }
-
-  const hasLiteralForwarding = literalGroups.length > 0;
-  const kept = tokens.filter((value, index) => {
-    if (value === '--file-forwarding') {
-      return hasLiteralForwarding;
-    }
-    if (markers.includes(value)) {
-      return literalGroups.some(
-        ([start, end]) => index >= start && index <= end,
-      );
-    }
-    return true;
-  });
-
-  return sanitizeDesktopExec(kept.join(' '));
+  if (groupStart !== undefined) return undefined;
+  const args = hasLiteralForwarding
+    ? kept
+    : kept.filter((_, index) => !forwardingFlags.has(index));
+  return args.length ? args.join(' ') : undefined;
 }
 
 function readDesktopActionExec(
@@ -144,112 +153,11 @@ function readDesktopActionExec(
 
     if (section === `Desktop Action ${action}` && line.startsWith('Exec=')) {
       const exec = line.slice('Exec='.length);
-      return isFlatpakRun(exec)
-        ? sanitizeFlatpakExec(exec)
-        : sanitizeDesktopExec(exec);
+      return sanitizeDesktopExec(exec);
     }
   }
 
   return undefined;
-}
-
-function sanitizeDesktopExec(exec: string): string | undefined {
-  if (exec.includes('\\')) {
-    return undefined;
-  }
-
-  const fieldCodes = new Set([
-    'd',
-    'D',
-    'f',
-    'F',
-    'm',
-    'n',
-    'N',
-    'u',
-    'U',
-    'v',
-  ]);
-  let command = '';
-
-  for (let index = 0; index < exec.length; index += 1) {
-    const character = exec[index];
-    if (character !== '%') {
-      command += character;
-      continue;
-    }
-
-    const code = exec[index + 1];
-    if (code === '%') {
-      command += '%';
-      index += 1;
-      continue;
-    }
-
-    if (code === undefined || !fieldCodes.has(code)) {
-      return undefined;
-    }
-
-    const previous = exec[index - 1];
-    const following = exec[index + 2];
-    if (
-      (previous !== undefined && !/\s/.test(previous)) ||
-      (following !== undefined && !/\s/.test(following))
-    ) {
-      return undefined;
-    }
-
-    index += 1;
-  }
-
-  const normalized = normalizeUnquotedWhitespace(command);
-  return normalized === '' ? undefined : normalized;
-}
-
-function normalizeUnquotedWhitespace(command: string): string | undefined {
-  let normalized = '';
-  let quote: "'" | '"' | null = null;
-  let escaped = false;
-  let pendingSpace = false;
-
-  for (const character of command.trim()) {
-    if (escaped) {
-      normalized += character;
-      escaped = false;
-      continue;
-    }
-
-    if (character === '\\') {
-      if (pendingSpace) {
-        normalized += ' ';
-        pendingSpace = false;
-      }
-      normalized += character;
-      escaped = true;
-      continue;
-    }
-
-    if (character === "'" || character === '"') {
-      if (quote === null) {
-        quote = character;
-      } else if (quote === character) {
-        quote = null;
-      }
-    }
-
-    if (quote === null && /\s/.test(character)) {
-      pendingSpace = normalized !== '';
-      continue;
-    }
-
-    if (pendingSpace) {
-      normalized += ' ';
-      pendingSpace = false;
-    }
-    normalized += character;
-  }
-
-  return quote === null ? normalized : undefined;
 }
 
 function shellQuote(value: string): string {

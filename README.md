@@ -1,24 +1,25 @@
 # Workspace Layout
 
-Workspace Layout is a GNOME Shell 50 extension plus CLI for Fedora/GNOME Wayland.
+Workspace Layout is a GNOME Shell 45 to 51 extension plus CLI for Fedora/GNOME Wayland.
 It captures the current workspace/window arrangement and reapplies named layouts later.
 
 The command name is `workspace-layout`.
 
 ## Status
 
-This is an initial implementation for GNOME 50 / Fedora 44. It intentionally targets
-Wayland by doing window control inside a GNOME Shell extension instead of using
-external X11 tools such as `wmctrl` or `xdotool`.
+This is an initial implementation for GNOME Shell 45 to 51 on Fedora/GNOME
+Wayland. It intentionally targets Wayland by doing window control inside a
+GNOME Shell extension instead of using external X11 tools such as `wmctrl` or
+`xdotool`.
 
 ## Requirements
 
-- GNOME Shell 50.
+- GNOME Shell 45 to 51. GNOME Shell 45 is the minimum because extensions use ESM.
 - Node.js 22 or newer. Node.js 24+ is preferred for development.
 - `npm`.
 - `gdbus`, available on typical GNOME/Fedora installs.
-- Linux with `/proc/self/fd` and GioUnix for reading layout and desktop files.
-- GNU Coreutils `/usr/bin/ln` and a layout directory on a filesystem that
+- Linux with `/proc/self/fd` and GIO for reading layout and desktop files.
+- GNU Coreutils `/usr/bin/ln`, `/usr/bin/mkdir` and a layout directory on a filesystem that
   supports hard links. The extension uses them to publish completed files
   without overwriting another process's changes.
 - `zip`, `unzip`, and `tar` when building release artifacts.
@@ -283,7 +284,8 @@ neither an app ID nor a usable command continue to be skipped by capture.
 - Capture uses configured GNOME workspace names and requires unique names.
   Apply and the preferences window check for an exact name first. For older
   layouts, `Workspace 2` still addresses the second workspace if no workspace
-  has that exact name.
+  has that exact name. A duplicate exact match is ambiguous. Rename the
+  duplicates before remapping or applying the affected windows.
 - Layout names are 1 to 64 Unicode code points and at most 250 UTF-8 bytes. They cannot start or end with whitespace, be `.` or `..`, or contain path separators or control characters.
 - Apply skips windows whose workspace or monitor is missing at the start, even
   if the destination becomes available later. If a destination disappears while

@@ -33,18 +33,23 @@ export async function readDesktopEntry(
   cancellable: any,
 ): Promise<string> {
   const before = await desktopInfo(file, cancellable);
-  return withReadDescriptor(file, 'desktop', async (fd, pinned) => {
-    const opened = await desktopInfo(pinned, cancellable);
-    if (!sameFileState(opened, before))
-      throw new Error('Desktop entry changed before opening.');
-    const bytes = await readDescriptor(fd, opened.size, cancellable);
-    const after = await desktopInfo(file, cancellable);
-    if (!sameFileState(after, opened))
-      throw new Error('Desktop entry changed during capture.');
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    if (text.includes('\0')) throw new Error('Invalid desktop entry.');
-    return text;
-  });
+  return withReadDescriptor(
+    file,
+    'desktop',
+    cancellable,
+    async (input, pinned) => {
+      const opened = await desktopInfo(pinned, cancellable);
+      if (!sameFileState(opened, before))
+        throw new Error('Desktop entry changed before opening.');
+      const bytes = await readDescriptor(input, opened.size, cancellable);
+      const after = await desktopInfo(file, cancellable);
+      if (!sameFileState(after, opened))
+        throw new Error('Desktop entry changed during capture.');
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (text.includes('\0')) throw new Error('Invalid desktop entry.');
+      return text;
+    },
+  );
 }
 
 export async function launchCommandForApp(appId: string, cancellable: any) {

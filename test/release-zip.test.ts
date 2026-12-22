@@ -7,7 +7,7 @@ const validMetadata = {
   name: 'Workspace Layout',
   description: 'Capture and apply named workspace layouts.',
   version: 3,
-  'shell-version': ['50'],
+  'shell-version': ['45', '46', '47', '48', '49', '50', '51'],
 };
 
 describe('extension release validation', () => {
@@ -152,6 +152,7 @@ it('allows future preferences and resources without allowing development files',
         'prefs.js',
         'schemas/gschemas.compiled',
         'stylesheet.css',
+        'icons/',
         'icons/app.svg',
         'locale/pt_BR/LC_MESSAGES/app.mo',
       ],
@@ -160,3 +161,28 @@ it('allows future preferences and resources without allowing development files',
     ).errors,
   ).toEqual([]);
 });
+
+it.each(['icons//app.svg', 'icons//', 'C:/folder/file.js'])(
+  'rejects non-canonical path %s',
+  (file) => {
+    expect(
+      validateExtensionRelease(
+        ['extension.js', 'prefs.js', 'metadata.json', 'icons/app.svg', file],
+        validMetadata,
+        expectedUuid,
+      ).errors,
+    ).toContain(`ZIP entry must use a relative canonical path: ${file}`);
+  },
+);
+
+it.each(['extension.js/', 'extension.js/asset', 'extension.js/icons/a.svg'])(
+  'rejects a directory colliding with a file regardless of entry order for %s',
+  (file) => {
+    const files = ['extension.js', 'prefs.js', 'metadata.json', file];
+    for (const order of [files, [...files].reverse()]) {
+      expect(
+        validateExtensionRelease(order, validMetadata, expectedUuid).errors,
+      ).toContain(`ZIP entry conflicts with a file: ${file}`);
+    }
+  },
+);

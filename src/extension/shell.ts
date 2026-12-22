@@ -6,6 +6,7 @@ import { detectLaunchedWindow } from '../shared/window-detection.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import type { MonitorStatus, WorkspaceStatus } from '../shared/status.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
+import { unmaximizeWindow } from './window-maximize.js';
 import {
   findWorkspaceIndex,
   legacyWorkspaceName,
@@ -139,6 +140,7 @@ export async function launchAndWaitForNewWindow(
   const launch = prepareLaunch(windowEntry, workspaceIndex);
   const display = global.display;
   return detectLaunchedWindow({
+    getExistingWindows: () => global.display.list_all_windows(),
     getWindows,
     key: windowKey,
     matches: (window, pid) =>
@@ -198,7 +200,7 @@ export function placeWindow(window: any, rect: Rect): void {
   }
 
   if (window.maximized_horizontally || window.maximized_vertically) {
-    window.unmaximize(3);
+    unmaximizeWindow(window, Meta.MaximizeFlags.BOTH);
   }
 
   window.move_resize_frame(false, rect.x, rect.y, rect.width, rect.height);

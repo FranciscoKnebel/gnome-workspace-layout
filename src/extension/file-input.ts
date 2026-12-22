@@ -1,5 +1,5 @@
+import type * as GioUnixModule from 'gi://GioUnix';
 import Gio from 'gi://Gio';
-import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import { gioAsync } from './gio.js';
 
@@ -108,34 +108,90 @@ export function assertSameRegularFile(original: any, restored: any): void {
     );
 }
 
-// Exported desktop launchers (including Flatpak apps) can be symlinks.
-// Never follow layout symlinks. In both cases use nonblocking open, then
-// validate the actual descriptor before reading anything from it.
+// GNOME 45 has GFileInputStream but lacks GLib.open and the GioUnix
+// namespace. Check the actual path immediately before the asynchronous open.
+// Both paths validate the pinned descriptor before consuming any bytes.
+async function openLegacyStream(
+  path: string,
+  kind: FileKind,
+  cancellable: any,
+) {
+  const file = Gio.File.new_for_path(path);
+  const flags =
+    kind === 'layout'
+      ? Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS
+      : Gio.FileQueryInfoFlags.NONE;
+  await regularFileMetadata(file, cancellable, kind, flags);
+  // A path can still become a FIFO after the last query. Older GIO opens
+  // in a worker, where cancellation cannot interrupt a blocked open(2).
+  let timer = 0;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5000, () => {
+      timer = 0;
+      reject(new Error(`Timed out opening a regular ${kind} file.`));
+      return GLib.SOURCE_REMOVE;
+    });
+  });
+  const pending = gioAsync<any>(
+    (done) => file.read_async(GLib.PRIORITY_DEFAULT, cancellable, done),
+    (source, result) => {
+      const input = source.read_finish(result);
+      if (!timer) input.close(null);
+      return input;
+    },
+  );
+  try {
+    return await Promise.race([pending, deadline]);
+  } finally {
+    if (timer) GLib.source_remove(timer);
+  }
+}
+
+let unixStreams: Promise<typeof GioUnixModule> | undefined;
+
 export async function withReadDescriptor<T>(
   file: any,
   kind: FileKind,
-  operation: (fd: number, pinned: any) => Promise<T>,
+  cancellable: any,
+  operation: (input: any, pinned: any) => Promise<T>,
 ): Promise<T> {
+  const path = file.get_path();
+  if (!GLib.open) {
+    const input = await openLegacyStream(path, kind, cancellable);
+    try {
+      return await operation(
+        input,
+        Gio.File.new_for_path(`/proc/self/fd/${input.get_fd()}`),
+      );
+    } finally {
+      input.close(null);
+    }
+  }
+
+  unixStreams ??= import('gi://GioUnix');
+  const { default: GioUnix } = await unixStreams;
   const flags =
     O_NONBLOCK |
     O_CLOEXEC |
     O_NOCTTY |
     (kind === 'layout' ? O_NOFOLLOW_AND_LARGEFILE : 0);
-  const fd = GLib.open(file.get_path(), flags, 0);
+  const fd = GLib.open(path, flags, 0);
   if (fd < 0) throw new Error(`Could not open a regular ${kind} file.`);
   try {
-    return await operation(fd, Gio.File.new_for_path(`/proc/self/fd/${fd}`));
+    return await operation(
+      GioUnix.InputStream.new(fd, false),
+      Gio.File.new_for_path(`/proc/self/fd/${fd}`),
+    );
   } finally {
     GLib.close(fd);
   }
 }
 
 export async function readDescriptor(
-  fd: number,
+  input: any,
   size: number,
   cancellable: any,
 ): Promise<Uint8Array> {
-  const input = GioUnix.InputStream.new(fd, false);
   const contents = new Uint8Array(size);
   let offset = 0;
   // Read at most one byte beyond the checked size, even if the file grows.

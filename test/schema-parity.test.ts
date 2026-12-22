@@ -1,3 +1,4 @@
+import { findWorkspaceIndex } from '../src/shared/workspace-names.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -17,6 +18,14 @@ const schema = JSON.parse(
 
 const ajv = new Ajv2020({ allErrors: true });
 const validateSchema = ajv.compile(schema);
+
+const singleWindow = {
+  windows: [{ command: 'gnome-terminal', monitor: 0, position: 'left' }],
+};
+
+const prototypeLikeWorkspaces = Object.fromEntries(
+  ['__proto__', 'constructor', 'toString'].map((name) => [name, singleWindow]),
+);
 
 const cases: Array<{ name: string; layout: unknown; valid: boolean }> = [
   {
@@ -79,6 +88,25 @@ const cases: Array<{ name: string; layout: unknown; valid: boolean }> = [
           ],
         },
       },
+    },
+  },
+  {
+    name: 'configured and legacy workspace keys',
+    valid: true,
+    layout: {
+      name: 'trabalho',
+      workspaces: {
+        Principal: singleWindow,
+        'Workspace 2': singleWindow,
+      },
+    },
+  },
+  {
+    name: 'prototype-like workspace keys',
+    valid: true,
+    layout: {
+      name: 'trabalho',
+      workspaces: prototypeLikeWorkspaces,
     },
   },
   {
@@ -589,7 +617,7 @@ describe('captured launch contract schema parity', () => {
       expect(validateLayout(layout).errors).toEqual([]);
     });
 
-    it.each(['', 123, null, []])(
+    it.each(['', '   ', 123, null, []])(
       `${group}: rejects invalid command %j even with appId`,
       (command) => {
         const layout = layoutFor({
@@ -614,3 +642,20 @@ describe('captured launch contract schema parity', () => {
     });
   }
 });
+
+it.each([
+  { names: ['Dev', 'Workspace 1'], index: 1 },
+  { names: ['Dev', 'Chat'], index: 0 },
+  { names: ['Workspace 1', 'Workspace 1'], index: null },
+])(
+  'validates a legacy key independently of the current workspaces $names',
+  ({ names, index }) => {
+    const layout = {
+      name: 'saved',
+      workspaces: { 'Workspace 1': singleWindow },
+    };
+    expect(validateSchema(layout)).toBe(true);
+    expect(validateLayout(layout).errors).toEqual([]);
+    expect(findWorkspaceIndex(names, 'Workspace 1')).toBe(index);
+  },
+);

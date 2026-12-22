@@ -28,10 +28,17 @@ type Change =
 // and renaming. A hard link publishes the complete file in one exclusive
 // operation. GJS has no binding for link(2). Pass literal paths without a shell.
 async function linkExclusive(source: any, target: any): Promise<boolean> {
-  const process = Gio.Subprocess.new(
-    ['/usr/bin/ln', '-T', '--', source.get_path(), target.get_path()],
-    Gio.SubprocessFlags.STDERR_SILENCE,
-  );
+  return runExclusive([
+    '/usr/bin/ln',
+    '-T',
+    '--',
+    source.get_path(),
+    target.get_path(),
+  ]);
+}
+
+async function runExclusive(argv: string[]): Promise<boolean> {
+  const process = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDERR_SILENCE);
   // Once started, always wait for the outcome before deciding on rollback.
   await gioAsync(
     (done) => process.wait_async(null, done),
@@ -139,7 +146,11 @@ export async function changeLayoutFile(
     layoutsDir(),
     `.workspace-layout-${GLib.uuid_string_random()}`,
   );
-  if (GLib.mkdir(directory, 0o700) !== 0)
+  // The older GLib typelib lacks mkdir. Set the private mode at creation.
+  const created = GLib.mkdir
+    ? GLib.mkdir(directory, 0o700) === 0
+    : await runExclusive(['/usr/bin/mkdir', '-m', '700', '--', directory]);
+  if (!created)
     throw new Error(`Could not create a private directory in ${layoutsDir()}`);
   const staged = Gio.File.new_for_path(joinPath(directory, 'new.json'));
   const original = Gio.File.new_for_path(joinPath(directory, 'original.json'));

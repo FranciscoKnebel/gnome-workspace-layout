@@ -418,18 +418,9 @@ describe('captureLayout', () => {
     expect(writeLayout).toHaveBeenCalledOnce();
   });
 
-  it('force replaces the entire stored object without retaining previous groups or entries', async () => {
-    let stored = {
-      name: 'trabalho',
-      workspaces: { Old: { windows: [{ command: 'old' }] } },
-      sticky: [{ command: 'old-sticky' }],
-    };
-    const previous = JSON.parse(JSON.stringify(stored));
+  it('sends only the fresh capture for a forced replacement', async () => {
     layoutExists.mockReturnValue(true);
-    writeLayout.mockImplementation((layout) => {
-      stored = layout;
-      return '/layouts/trabalho.json';
-    });
+    writeLayout.mockReturnValue('/layouts/trabalho.json');
     getWindows.mockReturnValue([{ get_workspace: () => ({ index: () => 0 }) }]);
     capturedWindowDetails.mockReturnValue({
       appId: 'org.gnome.Calculator.desktop',
@@ -438,8 +429,11 @@ describe('captureLayout', () => {
       title: 'Calculator',
     });
     expect((await captureLayout('trabalho', false, false)).ok).toBe(false);
-    expect(stored).toEqual(previous);
+    expect(writeLayout).not.toHaveBeenCalled();
     expect((await captureLayout('trabalho', false, true)).ok).toBe(true);
+    const [stored, replace] = writeLayout.mock.calls[0];
+    expect(replace).toBe(true);
+    expect(stored.name).toBe('trabalho');
     expect(Object.keys(stored.workspaces)).toEqual(['Workspace 1']);
     expect(stored.sticky).toBeUndefined();
     expect(stored.workspaces['Workspace 1'].windows).toHaveLength(1);

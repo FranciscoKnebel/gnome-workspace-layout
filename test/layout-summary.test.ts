@@ -75,6 +75,21 @@ describe('summarizeLayout', () => {
     });
   });
 
+  it('resolves a legacy workspace name just like apply', () => {
+    const summary = summarizeLayout(
+      {
+        name: 'old',
+        workspaces: {
+          'Workspace 2': {
+            windows: [{ command: 'chat', monitor: 0, position: 'full' }],
+          },
+        },
+      },
+      environment,
+    );
+    expect(summary.missingWorkspaces).toEqual([]);
+  });
+
   it('reports missing workspaces and monitors without dropping the layout', () => {
     const summary = summarizeLayout(
       {
