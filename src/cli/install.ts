@@ -31,6 +31,12 @@ export function installBuild(
   projectRoot: string,
   paths: ReturnType<typeof cliPaths>,
 ): void {
+  const extension = lstatSync(paths.extensionDir, { throwIfNoEntry: false });
+  if (extension && !extension.isDirectory()) {
+    throw new Error(
+      `Expected a real extension directory: ${paths.extensionDir}`,
+    );
+  }
   const files = [
     ...['extension.js', 'prefs.js', 'metadata.json'].map((name) => ({
       source: join(projectRoot, 'dist', name),

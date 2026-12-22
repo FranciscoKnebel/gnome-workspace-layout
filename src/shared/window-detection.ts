@@ -1,4 +1,5 @@
 export type WindowDetection<T extends object> = {
+  getExistingWindows: () => T[];
   getWindows: () => T[];
   key: (window: T) => string;
   matches: (window: T, pid: number | undefined) => boolean;
@@ -17,7 +18,7 @@ const MISSED_SIGNAL_GRACE_MS = 150;
 export async function detectLaunchedWindow<T extends object>(
   options: WindowDetection<T>,
 ): Promise<T | null> {
-  const before = new Set(options.getWindows().map(options.key));
+  const before = new Set(options.getExistingWindows().map(options.key));
   const candidates = new Map<T, () => void>();
   const closed = new WeakSet<T>();
   const ready = new Set<T>();
@@ -28,6 +29,7 @@ export async function detectLaunchedWindow<T extends object>(
   let wake: (() => void) | undefined;
   let failure: unknown;
   let expired = false;
+  let grace: Set<T> | undefined;
 
   function fail(error: unknown) {
     failure = error ?? new Error('Window wait failed.');
@@ -52,6 +54,7 @@ export async function detectLaunchedWindow<T extends object>(
       const disconnect = options.onClosed(window, () => {
         candidates.delete(window);
         ready.delete(window);
+        grace?.delete(window);
         closed.add(window);
         disconnect();
       });
@@ -66,7 +69,7 @@ export async function detectLaunchedWindow<T extends object>(
 
   function retry() {
     try {
-      for (const window of candidates.keys()) inspect(window);
+      for (const window of grace ?? candidates.keys()) inspect(window);
       cancelRetry = options.schedule(METADATA_RETRY_MS, retry);
     } catch (error) {
       fail(error);
@@ -83,20 +86,33 @@ export async function detectLaunchedWindow<T extends object>(
       // Only a window missed by the signal needs a fresh metadata grace period.
       // First recheck known candidates without extending their deadline.
       for (const window of candidates.keys()) inspect(window);
-      let missed = false;
+      const missed = new Set<T>();
       for (const window of options.getWindows()) {
-        if (observe(window)) missed = true;
+        if (observe(window)) missed.add(window);
       }
-      if (missed)
-        cleanup.push(options.schedule(MISSED_SIGNAL_GRACE_MS, expire));
-      else expire();
+      grace = missed;
+      if (!missed.size) return expire();
+      cleanup.push(
+        options.schedule(MISSED_SIGNAL_GRACE_MS, () => {
+          try {
+            for (const window of missed) inspect(window);
+            expire();
+          } catch (error) {
+            fail(error);
+          }
+        }),
+      );
     } catch (error) {
       fail(error);
     }
   }
 
   try {
-    cleanup.push(options.subscribe(observe));
+    cleanup.push(
+      options.subscribe((window) => {
+        if (!grace) observe(window);
+      }),
+    );
     cleanup.push(
       options.registerCancel(() =>
         fail(

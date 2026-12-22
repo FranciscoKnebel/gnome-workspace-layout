@@ -51,7 +51,7 @@ happen inside the extension over D-Bus.
 
 A GNOME workspace identified by its configured name. Capture requires unique names. Capture handles keys such as `constructor` and `__proto__` literally. Apply and
 preflight resolve configured names first, then legacy `Workspace N` keys by
-one-based index.
+one-based index. A duplicate exact match is ambiguous and prevents fallback.
 
 ## Monitor Index
 
@@ -91,8 +91,8 @@ The command that captures the current window arrangement into a layout file.
 For each application, it prefers a usable desktop `new-window` action, then a
 sanitized `flatpak run` command from the main desktop `Exec` entry, then a
 `gtk-launch` fallback when a desktop entry is available. Sanitization removes
-desktop field codes and file-forwarding markers while preserving browser profile
-and PWA arguments. Unsupported Exec syntax falls back to the desktop launcher.
+standalone desktop field codes and empty forwarding groups. It preserves literal
+file arguments, browser profiles and PWA arguments. Unsupported Exec syntax falls back to the desktop launcher.
 
 ## Launch Command
 

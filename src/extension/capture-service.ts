@@ -1,4 +1,3 @@
-import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
 import { detectPosition } from '../shared/geometry.js';
 import type { CapturePreview } from '../shared/dbus-responses.js';
 import { capturePreviewResult } from '../shared/dbus-responses.js';
@@ -16,6 +15,7 @@ import {
 } from '../shared/layout.js';
 import type { OperationResult } from '../shared/result.js';
 import { result } from '../shared/result.js';
+import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
 import { layoutExists, writeLayout } from './layout-store.js';
 import { schemaUri } from './paths.js';
 import {
@@ -64,12 +64,15 @@ export function previewCapture(
       return capturePreviewResult(undefined, [existingLayoutError(name)], []);
     }
 
-    const workspaceNames = getWorkspaceNames();
-    const duplicates = duplicateWorkspaceNames(workspaceNames);
-    if (duplicates.length > 0) {
-      return capturePreviewResult(undefined, [
-        `Duplicate workspace names: ${duplicates.join(', ')}. Give each workspace a unique name before capturing.`,
-      ]);
+    const duplicateNames = duplicateWorkspaceNames(getWorkspaceNames());
+    if (duplicateNames.length > 0) {
+      return capturePreviewResult(
+        undefined,
+        [
+          `Duplicate workspace names: ${duplicateNames.join(', ')}. Rename the workspaces so each name is unique before capturing.`,
+        ],
+        [],
+      );
     }
 
     const workspaces = new WorkspaceAccumulator();
