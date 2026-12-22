@@ -293,6 +293,41 @@ describe('captureLayout', () => {
     },
   );
 
+  it.each([false, true])('captures a new name with force=%s', (force) => {
+    layoutExists.mockReturnValue(false);
+    writeLayout.mockReturnValue('/layouts/new.json');
+    getWindows.mockReturnValue([{ get_workspace: () => ({}) }]);
+    capturedWindowDetails.mockReturnValue({
+      appId: 'org.gnome.Calculator.desktop',
+      monitorIndex: 0,
+      rect: { x: 0, y: 0, width: 1920, height: 1080 },
+      title: 'Calculator',
+    });
+    expect(captureLayout('new', false, force).ok).toBe(true);
+    expect(writeLayout).toHaveBeenCalledOnce();
+  });
+
+  it('sends only the fresh capture for a forced replacement', () => {
+    layoutExists.mockReturnValue(true);
+    writeLayout.mockReturnValue('/layouts/trabalho.json');
+    getWindows.mockReturnValue([{ get_workspace: () => ({}) }]);
+    capturedWindowDetails.mockReturnValue({
+      appId: 'org.gnome.Calculator.desktop',
+      monitorIndex: 0,
+      rect: { x: 0, y: 0, width: 1920, height: 1080 },
+      title: 'Calculator',
+    });
+    expect(captureLayout('trabalho', false, false).ok).toBe(false);
+    expect(writeLayout).not.toHaveBeenCalled();
+    expect(captureLayout('trabalho', false, true).ok).toBe(true);
+    const [name, stored] = writeLayout.mock.calls[0];
+    expect(name).toBe('trabalho');
+    expect(Object.keys(stored.workspaces)).toEqual(['Workspace 1']);
+    expect(stored.sticky).toBeUndefined();
+    expect(stored.workspaces['Workspace 1'].windows).toHaveLength(1);
+    expect(writeLayout).toHaveBeenCalledOnce();
+  });
+
   it('preserves an existing layout when a forced capture is incomplete', () => {
     layoutExists.mockReturnValue(true);
     getWindows.mockReturnValue([{}]);

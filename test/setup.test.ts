@@ -41,3 +41,19 @@ describe('parseSetupOptions', () => {
     );
   });
 });
+
+it.each<[string[], boolean, boolean]>([
+  [['trabalho'], false, false],
+  [['--force', 'trabalho'], true, false],
+  [['trabalho', '--force'], true, false],
+  [['--include-minimized', '--force', 'trabalho'], true, true],
+])(
+  'parses force/minimized combinations %j',
+  (args, force, includeMinimized) => {
+    expect(parseSetupOptions(args)).toMatchObject({
+      name: 'trabalho',
+      force,
+      includeMinimized,
+    });
+  },
+);
