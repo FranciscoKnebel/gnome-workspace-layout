@@ -1,14 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertLayoutName } from '../shared/layout.js';
+import { cliPaths, EXTENSION_UUID, installBuild } from './install.js';
 import type { OperationResult } from '../shared/result.js';
 import { configureSetup } from './configure-setup.js';
 import { callExtension, quoteDbusString } from './extension-client.js';
 import { parseSetupOptions } from './setup.js';
-
-const EXTENSION_UUID = 'workspace-layout@franciscoknebel.com';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -55,14 +53,11 @@ try {
 
 function runDoctor(): void {
   const localChecks: string[] = [];
+  const paths = cliPaths(process.env);
   localChecks.push(`CLI: ${process.argv[1]}`);
   localChecks.push(`Expected extension UUID: ${EXTENSION_UUID}`);
-  localChecks.push(
-    `Layouts: ${process.env.HOME}/.config/workspace-layout/layouts`,
-  );
-  localChecks.push(
-    `Schema: ${process.env.HOME}/.local/share/workspace-layout/schema/workspace-layout.schema.json`,
-  );
+  localChecks.push(`Layouts: ${paths.layoutsDir}`);
+  localChecks.push(`Schema: ${paths.schemaPath}`);
   localChecks.push('GNOME logs: journalctl --user -f /usr/bin/gnome-shell');
 
   try {
@@ -82,48 +77,11 @@ function runDoctor(): void {
 }
 
 function installLocal(): void {
-  const home = process.env.HOME;
-  if (home === undefined) {
-    throw new Error('HOME is not set');
-  }
-
-  const extensionDir = join(
-    home,
-    '.local/share/gnome-shell/extensions',
-    EXTENSION_UUID,
-  );
-  const cliDir = join(home, '.local/bin');
-  const schemaDir = join(home, '.local/share/workspace-layout/schema');
-
-  rmSync(extensionDir, { recursive: true, force: true });
-  mkdirSync(extensionDir, { recursive: true });
-  mkdirSync(cliDir, { recursive: true });
-  mkdirSync(schemaDir, { recursive: true });
-
-  copyFileSync(
-    join(projectRoot, 'dist/extension.js'),
-    join(extensionDir, 'extension.js'),
-  );
-  copyFileSync(
-    join(projectRoot, 'dist/prefs.js'),
-    join(extensionDir, 'prefs.js'),
-  );
-  copyFileSync(
-    join(projectRoot, 'dist/metadata.json'),
-    join(extensionDir, 'metadata.json'),
-  );
-  copyFileSync(
-    join(projectRoot, 'dist/schema/workspace-layout.schema.json'),
-    join(schemaDir, 'workspace-layout.schema.json'),
-  );
-  copyFileSync(
-    join(projectRoot, 'bin/workspace-layout.js'),
-    join(cliDir, 'workspace-layout'),
-  );
-  restoreSelinuxContext(extensionDir);
-
-  console.log(`Installed extension to ${extensionDir}`);
-  console.log(`Installed CLI to ${join(cliDir, 'workspace-layout')}`);
+  const paths = cliPaths(process.env);
+  installBuild(projectRoot, paths);
+  restoreSelinuxContext(paths.extensionDir);
+  console.log(`Installed extension to ${paths.extensionDir}`);
+  console.log(`Installed CLI to ${paths.cliPath}`);
   console.log('Restart GNOME Shell or log out/in, then enable the extension.');
 }
 

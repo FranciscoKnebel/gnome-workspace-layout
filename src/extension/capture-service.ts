@@ -1,5 +1,6 @@
 import { detectPosition } from '../shared/geometry.js';
-import type { CapturePreview } from '../shared/capture.js';
+import type { CapturePreview } from '../shared/dbus-responses.js';
+import { capturePreviewResult } from '../shared/dbus-responses.js';
 import type {
   LayoutFile,
   LayoutWindow,
@@ -38,7 +39,7 @@ export function captureLayout(
 
   try {
     const path = writeLayout(name, preview.layout);
-    return result(preview.errors, [`Wrote ${path}`]);
+    return result(preview.errors, [...preview.messages, `Wrote ${path}`]);
   } catch (error) {
     return result([...preview.errors, String(error)], []);
   }
@@ -54,23 +55,19 @@ export function previewCapture(
   const nameErrors = validateLayoutName(name);
 
   if (nameErrors.length > 0) {
-    return result(nameErrors, []);
+    return capturePreviewResult(undefined, nameErrors, []);
   }
 
   try {
     const replacing = layoutExists(name);
     if (replacing && !force) {
-      return result(
-        [
-          `Layout already exists: ${name}. Use --force to replace it or choose another name.`,
-        ],
-        [],
-      );
+      return capturePreviewResult(undefined, [existingLayoutError(name)], []);
     }
 
     const duplicateNames = duplicateWorkspaceNames(getWorkspaceNames());
     if (duplicateNames.length > 0) {
-      return result(
+      return capturePreviewResult(
+        undefined,
         [
           `Duplicate workspace names: ${duplicateNames.join(', ')}. Rename the workspaces so each name is unique before capturing.`,
         ],
@@ -110,21 +107,21 @@ export function previewCapture(
     layout.workspaces = Object.fromEntries(workspaces);
 
     if (replacing && errors.length > 0) {
-      return result(errors, messages);
+      return capturePreviewResult(undefined, errors, messages);
     }
 
     const validationErrors = validateLayout(layout).errors;
     errors.push(...validationErrors);
     if (validationErrors.length > 0) {
-      return result(errors, messages);
+      return capturePreviewResult(undefined, errors, messages);
     }
 
-    return { ...result(errors, messages), layout };
+    return capturePreviewResult(layout, errors, messages);
   } catch (error) {
     errors.push(String(error));
   }
 
-  return result(errors, messages);
+  return capturePreviewResult(undefined, errors, messages);
 }
 
 export function saveCapture(
@@ -138,12 +135,7 @@ export function saveCapture(
       return result(['Select at least one window.'], []);
     }
     if (layoutExists(layout.name) && !force) {
-      return result(
-        [
-          `Layout already exists: ${layout.name}. Use --force to replace it or choose another name.`,
-        ],
-        [],
-      );
+      return result([existingLayoutError(layout.name)], []);
     }
 
     const path = writeLayout(layout.name, layout);
@@ -151,6 +143,10 @@ export function saveCapture(
   } catch (error) {
     return result([String(error)], []);
   }
+}
+
+function existingLayoutError(name: string): string {
+  return `Layout already exists: ${name}. Use --force to replace it or choose another name.`;
 }
 
 function captureWindow(window: any, errors: string[]): LayoutWindow | null {
