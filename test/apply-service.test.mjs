@@ -91,6 +91,7 @@ describe('applying a named layout', () => {
     const display = {
       get_n_monitors: () => 1,
       get_monitor_geometry: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+      list_all_windows: vi.fn(() => []),
       get_tab_list: vi.fn(() => []),
       connect: vi.fn(() => 3),
       disconnect: vi.fn(),
@@ -116,6 +117,7 @@ describe('applying a named layout', () => {
     expect(response.errors[0]).toContain('App not found');
     expect(response.errors.at(-1)).toContain('cancelled');
     expect(response.errors.length).toBeLessThan(sticky.length);
+    expect(display.list_all_windows).not.toHaveBeenCalled();
     expect(display.get_tab_list).not.toHaveBeenCalled();
     expect(display.connect).not.toHaveBeenCalled();
     expect(timers.size).toBe(0);
@@ -131,6 +133,7 @@ describe('applying a named layout', () => {
     const display = {
       get_n_monitors: () => 1,
       get_monitor_geometry: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+      list_all_windows: () => [],
       get_tab_list: () => [],
       connect: vi.fn(() => 3),
       disconnect: vi.fn(),
@@ -273,7 +276,8 @@ describe('applying a named layout', () => {
       const display = {
         get_n_monitors: () => 1,
         get_monitor_geometry: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
-        get_tab_list: () => [previous],
+        list_all_windows: () => [previous],
+        get_tab_list: () => [],
         connect: vi.fn(() => 3),
         disconnect: vi.fn(),
       };
@@ -336,6 +340,7 @@ describe('nonblocking window wait', () => {
   };
   function begin() {
     const display = {
+      list_all_windows: () => [],
       get_tab_list: () => [],
       connect: vi.fn(() => 12),
       disconnect: vi.fn(),

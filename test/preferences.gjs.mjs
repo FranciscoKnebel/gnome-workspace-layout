@@ -20,4 +20,10 @@ check(
       '/.local/share/workspace-layout/schema/workspace-layout.schema.json',
   'Relative XDG_DATA_HOME must produce an absolute schema URI',
 );
+// This process uses a disposable home. Exercise the older GIO path even on
+// hosts that expose the newer GLib file operations.
+if (GLib.getenv('WORKSPACE_LAYOUT_TEST_LEGACY_GIO') === '1') {
+  GLib.open = undefined;
+  GLib.mkdir = undefined;
+}
 await checkDesktopEntries(isolated);
