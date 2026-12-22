@@ -1,10 +1,19 @@
+import type { RuntimeStatus } from './status.js';
+import { findWorkspaceIndex } from './workspace-names.js';
 import { isNonNegativeInteger, isRecord } from './objects.js';
-import { validateLayout } from './layout.js';
+import { isLayoutText, validateLayout } from './layout.js';
 
 export type LayoutEnvironment = {
   workspaces: string[];
   monitors: number[];
 };
+
+export function layoutEnvironment(status: RuntimeStatus): LayoutEnvironment {
+  return {
+    workspaces: status.workspaces.map((workspace) => workspace.name),
+    monitors: status.monitors.map((monitor) => monitor.index),
+  };
+}
 
 export type LayoutSummary = {
   name: string;
@@ -55,7 +64,8 @@ export function summarizeLayout(
     valid: validation.errors.length === 0,
     errors: validation.errors,
     missingWorkspaces: workspaces.filter(
-      (workspace) => !environment.workspaces.includes(workspace),
+      (workspace) =>
+        findWorkspaceIndex(environment.workspaces, workspace) === null,
     ),
     missingMonitors: monitors.filter(
       (monitor) => !environment.monitors.includes(monitor),
@@ -69,7 +79,8 @@ function readWorkspaceNames(layout: unknown): string[] {
     return [];
   }
 
-  return Object.keys(layout.workspaces);
+  // Invalid names must not reach the native widgets in the layout list.
+  return Object.keys(layout.workspaces).filter(isLayoutText);
 }
 
 function readWindows(layout: unknown): Array<{ monitor?: unknown }> {

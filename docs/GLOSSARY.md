@@ -49,8 +49,9 @@ happen inside the extension over D-Bus.
 
 ## Workspace
 
-A GNOME workspace identified by its existing display name. The extension validates
-that every workspace referenced by a layout already exists.
+A GNOME workspace identified by its configured name. Capture requires unique names. Capture handles keys such as `constructor` and `__proto__` literally. Apply and
+preflight resolve configured names first, then legacy `Workspace N` keys by
+one-based index.
 
 ## Monitor Index
 
@@ -117,6 +118,13 @@ recapture windows after the user makes a selection.
 
 The command that launches and positions new windows according to a layout file.
 It does not modify existing windows.
+
+## Application Plan
+
+The ordered list of windows to launch or skip, built once before opening any
+windows. A missing destination stays skipped for that run. The extension checks
+each planned destination before launch and again before positioning the new
+window.
 
 ## Preflight
 

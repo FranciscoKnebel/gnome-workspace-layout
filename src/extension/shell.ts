@@ -1,11 +1,16 @@
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import type { Rect } from '../shared/geometry.js';
+import { detectLaunchedWindow } from '../shared/window-detection.js';
 import { buildLaunchCommand } from '../shared/launch-command.js';
 import type { LayoutWindow } from '../shared/layout.js';
 import type { MonitorStatus, WorkspaceStatus } from '../shared/status.js';
-import { detectLaunchedWindow } from '../shared/window-detection.js';
 import { matchesWindowIdentity } from '../shared/window-matching.js';
+import {
+  findWorkspaceIndex,
+  legacyWorkspaceName,
+} from '../shared/workspace-names.js';
 import { DEFAULT_TIMEOUT_MS } from './constants.js';
 
 const activeWindowWaitCancels = new Set<() => void>();
@@ -24,18 +29,23 @@ export function getWindows(): any[] {
 }
 
 export function findWorkspaceByName(name: string): any | null {
-  const manager = global.workspace_manager;
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    const workspace = manager.get_workspace_by_index(index);
-    if (getWorkspaceName(workspace) === name) {
-      return workspace;
-    }
-  }
-  return null;
+  const index = findWorkspaceIndex(getWorkspaceNames(), name);
+  return index === null
+    ? null
+    : global.workspace_manager.get_workspace_by_index(index);
+}
+
+export function getWorkspaceNames(): string[] {
+  return Array.from(
+    { length: getWorkspaceCount() },
+    (_, index) =>
+      Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index),
+  );
 }
 
 export function getWorkspaceName(workspace: any): string {
-  return workspace.get_name?.() ?? `Workspace ${workspace.index() + 1}`;
+  const index = workspace.index();
+  return Meta.prefs_get_workspace_name(index) || legacyWorkspaceName(index);
 }
 
 export function getActiveWorkspaceIndex(): number {
@@ -63,19 +73,12 @@ export function getMonitors(): MonitorStatus[] {
 }
 
 export function getWorkspaces(): WorkspaceStatus[] {
-  const manager = global.workspace_manager;
   const activeIndex = getActiveWorkspaceIndex();
-  const workspaces: WorkspaceStatus[] = [];
-
-  for (let index = 0; index < manager.get_n_workspaces(); index += 1) {
-    workspaces.push({
-      index,
-      name: getWorkspaceName(manager.get_workspace_by_index(index)),
-      active: index === activeIndex,
-    });
-  }
-
-  return workspaces;
+  return getWorkspaceNames().map((name, index) => ({
+    index,
+    name,
+    active: index === activeIndex,
+  }));
 }
 
 export function windowKey(window: any): string {
@@ -84,49 +87,63 @@ export function windowKey(window: any): string {
   );
 }
 
-export function launchWindow(
+// Resolve the app or parse the command before enumerating windows or
+// allocating any sources. The launch itself runs with the listener installed.
+function prepareLaunch(
   windowEntry: LayoutWindow,
   workspaceIndex: number,
-): { pid?: number } {
+): () => number | undefined {
   if (windowEntry.command !== undefined) {
     const [parsed, argv] = GLib.shell_parse_argv(windowEntry.command);
     if (!parsed) {
       throw new Error(`Could not parse command: ${windowEntry.command}`);
     }
-
-    const [spawned, pid] = GLib.spawn_async(
-      null,
-      argv,
-      null,
-      GLib.SpawnFlags.SEARCH_PATH,
-      null,
-    );
-    if (!spawned) {
-      throw new Error(`Could not launch command: ${windowEntry.command}`);
-    }
-
-    return { pid };
+    return () => {
+      const [spawned, pid] = GLib.spawn_async(
+        null,
+        argv,
+        null,
+        GLib.SpawnFlags.SEARCH_PATH,
+        null,
+      );
+      if (!spawned) {
+        throw new Error(`Could not launch command: ${windowEntry.command}`);
+      }
+      return pid;
+    };
   }
 
   if (windowEntry.appId !== undefined) {
     const app = Shell.AppSystem.get_default().lookup_app(windowEntry.appId);
-    if (app === null) {
-      throw new Error(`App not found: ${windowEntry.appId}`);
-    }
-    app.open_new_window(workspaceIndex);
-    return {};
+    if (!app) throw new Error(`App not found: ${windowEntry.appId}`);
+    return () => {
+      app.open_new_window(workspaceIndex);
+      return undefined;
+    };
   }
 
   throw new Error('Window entry must define command or appId');
 }
 
+export function yieldToShell(): Promise<void> {
+  return new Promise((resolve) => {
+    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+      resolve();
+      return GLib.SOURCE_REMOVE;
+    });
+  });
+}
+
 export async function launchAndWaitForNewWindow(
   windowEntry: LayoutWindow,
   workspaceIndex: number,
+  onReady?: (window: any) => void,
 ): Promise<any | null> {
-  if (!windowWaitsEnabled) {
-    throw new Error('Window wait cancelled because the extension is disabled');
-  }
+  const disabled = 'Window wait cancelled because the extension is disabled';
+  if (!windowWaitsEnabled) throw new Error(disabled);
+
+  const launch = prepareLaunch(windowEntry, workspaceIndex);
+  const display = global.display;
   return detectLaunchedWindow({
     getWindows,
     key: windowKey,
@@ -134,11 +151,15 @@ export async function launchAndWaitForNewWindow(
       isWindowReadyForPlacement(window) &&
       matchesWindowIdentity(windowIdentity(window), windowEntry, pid),
     subscribe: (created) => {
-      const signalId = global.display.connect(
+      const id = display.connect(
         'window-created',
         (_display: any, window: any) => created(window),
       );
-      return () => global.display.disconnect(signalId);
+      return () => display.disconnect(id);
+    },
+    onClosed: (window, closed) => {
+      const id = window.connect('unmanaged', closed);
+      return () => window.disconnect(id);
     },
     schedule: (ms, callback) => {
       let sourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
@@ -159,7 +180,8 @@ export async function launchAndWaitForNewWindow(
         activeWindowWaitCancels.delete(cancel);
       };
     },
-    launch: () => launchWindow(windowEntry, workspaceIndex),
+    launch,
+    onReady,
     timeoutMs: windowEntry.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   });
 }

@@ -1,3 +1,4 @@
+import { duplicateWorkspaceNames } from '../shared/workspace-names.js';
 import { detectPosition } from '../shared/geometry.js';
 import type { CapturePreview } from '../shared/dbus-responses.js';
 import { capturePreviewResult } from '../shared/dbus-responses.js';
@@ -22,6 +23,7 @@ import {
   getMonitorRect,
   getWindows,
   getWorkspaceName,
+  getWorkspaceNames,
   isStickyWindow,
 } from './shell.js';
 
@@ -60,6 +62,14 @@ export function previewCapture(
     const replacing = layoutExists(name);
     if (replacing && !force) {
       return capturePreviewResult(undefined, [existingLayoutError(name)], []);
+    }
+
+    const workspaceNames = getWorkspaceNames();
+    const duplicates = duplicateWorkspaceNames(workspaceNames);
+    if (duplicates.length > 0) {
+      return capturePreviewResult(undefined, [
+        `Duplicate workspace names: ${duplicates.join(', ')}. Give each workspace a unique name before capturing.`,
+      ]);
     }
 
     const workspaces = new WorkspaceAccumulator();

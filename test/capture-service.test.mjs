@@ -21,6 +21,7 @@ vi.mock('../src/extension/shell.js', () => ({
   capturedWindowDetails,
   getWindows,
   getMonitorRect: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+  getWorkspaceNames: () => ['Workspace 1'],
   getWorkspaceName: (workspace) => workspace.name ?? 'Workspace 1',
   isStickyWindow: (window) => Boolean(window.sticky),
 }));

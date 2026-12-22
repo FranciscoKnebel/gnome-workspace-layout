@@ -10,7 +10,7 @@ function harness() {
   let cancel = () => {};
   const disconnect = vi.fn();
   const unregister = vi.fn();
-  const launch = vi.fn(() => ({ pid: 42 }));
+  const launch = vi.fn(() => 42);
   const wait = () =>
     detectLaunchedWindow({
       getWindows: () => windows,
@@ -20,6 +20,7 @@ function harness() {
         created = callback;
         return disconnect;
       },
+      onClosed: () => () => {},
       registerCancel: (callback) => {
         cancel = callback;
         return unregister;
@@ -67,7 +68,7 @@ describe('asynchronous window detection', () => {
     const target = { id: 'new', ready: true, pid: 42 };
     h.launch.mockImplementation(() => {
       h.emit(target);
-      return { pid: 42 };
+      return 42;
     });
     expect(await h.wait()).toBe(target);
     expect(vi.getTimerCount()).toBe(0);

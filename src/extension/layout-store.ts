@@ -20,7 +20,7 @@ export function layoutExists(name: string): boolean {
   return GLib.file_test(layoutPath(name), GLib.FileTest.EXISTS);
 }
 
-export function readLayout(name: string): unknown {
+export function readLayout(name: string): LayoutFile {
   const layout = readLayoutFile(layoutPath(name));
   assertLayout(layout, name);
   return layout;
