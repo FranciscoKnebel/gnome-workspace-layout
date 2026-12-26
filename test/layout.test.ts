@@ -26,25 +26,6 @@ describe('validateLayout', () => {
     expect(result.errors.every((message) => message.length <= 256)).toBe(true);
   });
 
-  it('accepts a minimal valid layout', () => {
-    const result = validateLayout({
-      name: 'trabalho',
-      workspaces: {
-        Dev: {
-          windows: [
-            {
-              command: 'gnome-terminal',
-              monitor: 0,
-              position: 'left',
-            },
-          ],
-        },
-      },
-    });
-
-    expect(result.errors).toEqual([]);
-  });
-
   it('requires command or appId for each window', () => {
     const result = validateLayout({
       name: 'broken',

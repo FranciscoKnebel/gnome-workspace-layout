@@ -83,10 +83,15 @@ async function checkResults(ids, notice) {
     'Apply rendered the entire operation result or omitted the summary',
   );
 
-  // Use a detached clipboard so the user's desktop selection stays intact.
+  // GDK needs a display, but neither desktop selection belongs to the test.
   const button = dialog.get_extra_child();
-  const clipboard = new Gdk.Clipboard();
-  check(clipboard.get_display() === null, 'Expected a detached clipboard');
+  const display = button.get_display();
+  const clipboard = new Gdk.Clipboard({ display });
+  check(
+    clipboard !== display.get_clipboard() &&
+      clipboard !== display.get_primary_clipboard(),
+    'Expected a private clipboard',
+  );
   button.get_clipboard = () => clipboard;
   button.emit('clicked');
   const copied = await new Promise((resolve, reject) => {

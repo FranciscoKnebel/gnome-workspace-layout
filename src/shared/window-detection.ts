@@ -2,6 +2,7 @@ export type WindowDetection<T extends object> = {
   getExistingWindows: () => T[];
   getWindows: () => T[];
   key: (window: T) => string;
+  processId: (window: T) => number | undefined;
   matches: (window: T, pid: number | undefined) => boolean;
   subscribe: (created: (window: T) => void) => () => void;
   onClosed: (window: T, closed: () => void) => () => void;
@@ -13,6 +14,7 @@ export type WindowDetection<T extends object> = {
 };
 
 const METADATA_RETRY_MS = 50;
+const DELEGATE_GRACE_MS = 400;
 const MISSED_SIGNAL_GRACE_MS = 150;
 
 export async function detectLaunchedWindow<T extends object>(
@@ -29,6 +31,8 @@ export async function detectLaunchedWindow<T extends object>(
   let wake: (() => void) | undefined;
   let failure: unknown;
   let expired = false;
+  let allowDelegate = false;
+  let delegateTimer: (() => void) | undefined;
   let grace: Set<T> | undefined;
 
   function fail(error: unknown) {
@@ -135,15 +139,40 @@ export async function detectLaunchedWindow<T extends object>(
         if (failure !== undefined || expired || ready.size) resolve();
       });
       if (failure !== undefined) throw failure;
+      let fallback: T | undefined;
       for (const window of ready) {
         ready.delete(window);
         if (!candidates.has(window) || !options.matches(window, pid)) continue;
-        options.onReady?.(window);
-        return window;
+        if (pid === undefined || options.processId(window) === pid) {
+          options.onReady?.(window);
+          return window;
+        }
+        fallback = window;
+      }
+      // A launcher can delegate to another process. Give the actual child
+      // priority, including while its actor or identity is still loading.
+      if (fallback) {
+        if (expired || allowDelegate) {
+          const competing = Array.from(candidates.keys()).some(
+            (window) =>
+              window !== fallback &&
+              (options.processId(window) === pid ||
+                options.matches(window, pid)),
+          );
+          if (!competing) {
+            options.onReady?.(fallback);
+            return fallback;
+          }
+        } else if (!delegateTimer) {
+          delegateTimer = options.schedule(DELEGATE_GRACE_MS, () => {
+            allowDelegate = true;
+          });
+        }
       }
       if (expired) return null;
     }
   } finally {
+    delegateTimer?.();
     cancelRetry?.();
     for (let i = cleanup.length - 1; i >= 0; i--) cleanup[i]();
     for (const disconnect of candidates.values()) disconnect();

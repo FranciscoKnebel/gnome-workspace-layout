@@ -77,8 +77,9 @@ The same packaging command runs in CI and in the manual release workflow.
 ### Schema Diagnostics
 
 The root JSON Schema alternatives now declare their object and array types
-explicitly. Runtime validation and schema behavior remain in parity, and AJV no
-longer emits `strictTypes` warnings.
+explicitly. Parity tests exercise representative layouts and rejected
+fields. Some limits, including UTF-8 byte counts, require runtime checks.
+AJV no longer emits `strictTypes` warnings.
 
 ### Event-Driven Window Detection
 

@@ -442,22 +442,29 @@ describe('captureLayout', () => {
     expect(writeLayout).toHaveBeenCalledOnce();
   });
 
-  it('preserves an existing layout when a forced capture is incomplete', async () => {
-    layoutExists.mockReturnValue(true);
-    getWindows.mockReturnValue([{}]);
-    capturedWindowDetails.mockReturnValue({
-      monitorIndex: 0,
-      rect: { x: 0, y: 0, width: 1920, height: 1080 },
-      title: 'Unidentified window',
-    });
+  it.each([undefined, 'org.example.OnlyClass'])(
+    'preserves the existing layout without an app ID (class %s)',
+    async (wmClass) => {
+      layoutExists.mockReturnValue(true);
+      getWindows.mockReturnValue([{}]);
+      capturedWindowDetails.mockReturnValue({
+        wmClass,
+        monitorIndex: 0,
+        rect: { x: 0, y: 0, width: 1920, height: 1080 },
+        title: 'Unidentified window',
+      });
 
-    expect(await captureLayout('trabalho', false, true)).toEqual({
-      ok: false,
-      errors: ['Skipped window without app id or command: Unidentified window'],
-      messages: [],
-    });
-    expect(writeLayout).not.toHaveBeenCalled();
-  });
+      expect(await captureLayout('trabalho', false, true)).toEqual({
+        ok: false,
+        errors: [
+          'Skipped window without app id or command: Unidentified window',
+        ],
+        messages: [],
+      });
+      expect(launchCommandForApp).not.toHaveBeenCalled();
+      expect(writeLayout).not.toHaveBeenCalled();
+    },
+  );
 
   it('writes a new layout after skipping an invalid window', async () => {
     layoutExists.mockReturnValue(false);

@@ -64,7 +64,7 @@ Exec=/opt/OpenCode/ai.opencode.desktop %U
     );
   });
 
-  it('does not treat a window class as an executable', () => {
+  it('has no command without launch metadata', () => {
     expect(buildLaunchCommand({})).toBeUndefined();
   });
 

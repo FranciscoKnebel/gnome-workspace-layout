@@ -56,12 +56,26 @@ jobs:
           DRAFT: ${{ inputs.draft }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
+          set -euo pipefail
+          built=$(git rev-parse HEAD)
+          ref="refs/tags/$TAG"
+          # --target only applies when GitHub creates the tag. Peel existing
+          # annotated tags before comparing them with the packaged checkout.
+          tagged=$(git ls-remote origin "$ref" "$ref^{}" |
+            awk -v ref="$ref" '$2 == ref { direct = $1 } $2 == ref "^{}" { peeled = $1 }
+              END { print peeled ? peeled : direct }')
+          if [[ -n "$tagged" && "$tagged" != "$built" ]]; then
+            echo "Tag $TAG points to $tagged, but the artifacts were built from $built." >&2
+            exit 1
+          fi
+
           flags=()
           if [ "$DRAFT" = "true" ]; then flags+=(--draft); fi
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
           gh release create "$TAG" \
             release/workspace-layout@franciscoknebel.com.zip \
             release/workspace-layout-cli-and-schema.tar.gz \
+            --target "$built" \
             --title "$TAG" \
             --generate-notes \
             "${flags[@]}"

@@ -133,19 +133,40 @@ export async function launchAndWaitForNewWindow(
   windowEntry: LayoutWindow,
   workspaceIndex: number,
   onReady?: (window: any) => void,
+  timedOutLaunches?: Map<number, LayoutWindow>,
 ): Promise<any | null> {
   const disabled = 'Window wait cancelled because the extension is disabled';
   if (!windowWaitsEnabled) throw new Error(disabled);
 
   const launch = prepareLaunch(windowEntry, workspaceIndex);
   const display = global.display;
-  return detectLaunchedWindow({
+  const lateWindows = new WeakSet<object>();
+  let spawned: number | undefined;
+  const placed = await detectLaunchedWindow({
     getExistingWindows: () => global.display.list_all_windows(),
     getWindows,
     key: windowKey,
-    matches: (window, pid) =>
-      isWindowReadyForPlacement(window) &&
-      matchesWindowIdentity(windowIdentity(window), windowEntry, pid),
+    processId: (window) => window.get_pid?.(),
+    matches: (window, pid) => {
+      if (lateWindows.has(window) || !isWindowReadyForPlacement(window))
+        return false;
+      const identity = windowIdentity(window);
+      // A single-instance app can host later requests in the same process.
+      // Reserve only the first window matching the timed-out request.
+      if (
+        identity.pid !== undefined &&
+        identity.pid !== pid &&
+        timedOutLaunches
+      ) {
+        const earlier = timedOutLaunches.get(identity.pid);
+        if (earlier && matchesWindowIdentity(identity, earlier, identity.pid)) {
+          timedOutLaunches.delete(identity.pid);
+          lateWindows.add(window);
+          return false;
+        }
+      }
+      return matchesWindowIdentity(identity, windowEntry, pid);
+    },
     subscribe: (created) => {
       const id = display.connect(
         'window-created',
@@ -176,10 +197,17 @@ export async function launchAndWaitForNewWindow(
         activeWindowWaitCancels.delete(cancel);
       };
     },
-    launch,
+    launch: () => {
+      spawned = launch();
+      if (spawned !== undefined) timedOutLaunches?.delete(spawned);
+      return spawned;
+    },
     onReady,
     timeoutMs: windowEntry.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   });
+  if (!placed && spawned !== undefined)
+    timedOutLaunches?.set(spawned, windowEntry);
+  return placed;
 }
 
 export function enableWindowWaits(): void {

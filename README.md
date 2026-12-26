@@ -15,8 +15,9 @@ GNOME Shell extension instead of using external X11 tools such as `wmctrl` or
 ## Requirements
 
 - GNOME Shell 45 to 51. GNOME Shell 45 is the minimum because extensions use ESM.
-- Node.js 22 or newer. Node.js 24+ is preferred for development.
-- `npm`.
+- The bundled CLI targets Node.js 22 or newer.
+- For development, use Node.js 22.13 or later in the 22 series, or Node.js
+  24 or newer, with npm 10 or newer. The locked tools exclude Node.js 23.
 - `gdbus`, available on typical GNOME/Fedora installs.
 - Linux with `/proc/self/fd` and GIO for reading layout and desktop files.
 - GNU Coreutils `/usr/bin/ln`, `/usr/bin/mkdir` and a layout directory on a filesystem that
@@ -208,13 +209,13 @@ Check installation and extension connectivity:
 workspace-layout doctor
 ```
 
-Layouts live in:
+Layouts default to the following path under the user configuration directory.
 
 ```text
 ~/.config/workspace-layout/layouts/<name>.json
 ```
 
-The installed JSON Schema lives in:
+The installed JSON Schema defaults to the following path under the user data directory.
 
 ```text
 ~/.local/share/workspace-layout/schema/workspace-layout.schema.json
@@ -336,9 +337,20 @@ neither an app ID nor a usable command continue to be skipped by capture.
 - Window matching defaults to `appId`/`wmClass`; titles are captured as information but not used by default.
 - Captured windows without an application ID or a usable launch command are skipped.
 - A command-only entry is matched to the process started by apply. Add `appId` or `match` when the command delegates window creation to another process.
+  When a command starts a process, a matching window from that process
+  has priority. Apply gives a possible delegated window a short wait
+  (400 ms, bounded by the entry timeout). Multiple matching delegates
+  prevent placement while the choice remains ambiguous. After a command
+  times out, apply ignores the first late window from its process matching
+  that request. Windows with identical metadata can still be ambiguous.
+  Use specific match fields and avoid starting the same app manually during
+  apply. A single unrelated window can still resemble a delegate.
 - Position presets are `full`, `left`, `right`, `top`, `bottom`, and `center`.
 - Custom positions are stored as monitor-relative percentages. Each dimension
   resolves to at least one pixel. Rounding keeps fitting rectangles on screen.
+  Capture moves a partly visible frame's negative offsets to the top or left
+  edge and limits each dimension to the monitor size. Valid right and bottom
+  overflow is preserved.
 - The visual editor changes only layout files. It never repositions live windows and adds no new layout-format fields.
 
 ## Development
