@@ -445,6 +445,7 @@ describe('layout schema parity', () => {
     for (const extra of [
       { label: 123 },
       { title: 42 },
+      { title: true },
       { minimized: 'yes' },
       { command: '  ' },
       { appId: '\t' },
