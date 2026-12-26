@@ -340,9 +340,11 @@ neither an app ID nor a usable command continue to be skipped by capture.
   When a command starts a process, a matching window from that process
   has priority. Apply gives a possible delegated window a short wait
   (400 ms, bounded by the entry timeout). Multiple matching delegates
-  prevent placement while the choice remains ambiguous. A single unrelated
-  window can still resemble a delegate. Use specific match fields and avoid
-  starting the same app manually during apply.
+  prevent placement while the choice remains ambiguous. After a command
+  times out, apply ignores the first late window from its process matching
+  that request. Windows with identical metadata can still be ambiguous.
+  Use specific match fields and avoid starting the same app manually during
+  apply. A single unrelated window can still resemble a delegate.
 - Position presets are `full`, `left`, `right`, `top`, `bottom`, and `center`.
 - Custom positions are stored as monitor-relative percentages. Each dimension
   resolves to at least one pixel. Rounding keeps fitting rectangles on screen.

@@ -370,7 +370,7 @@ describe('nonblocking window wait', () => {
     position: 'full',
     timeoutMs: 500,
   };
-  function begin(command, timedOut) {
+  function begin(command, timedOut, match) {
     const display = {
       list_all_windows: () => [],
       get_tab_list: () => [],
@@ -380,7 +380,7 @@ describe('nonblocking window wait', () => {
     vi.stubGlobal('display', display);
     enableWindowWaits();
     const pending = launchAndWaitForNewWindow(
-      { ...spec, command },
+      { ...spec, command, match },
       0,
       undefined,
       timedOut,
@@ -395,7 +395,7 @@ describe('nonblocking window wait', () => {
   });
 
   it('excludes a timed-out command from a later same-app launch', async () => {
-    const timedOut = new Set();
+    const timedOut = new Map();
     const first = begin('app', timedOut);
     timers.get(500)();
     expect(await first.pending).toBeNull();
@@ -406,6 +406,41 @@ describe('nonblocking window wait', () => {
     second.created(second.display, late);
     await Promise.resolve();
     second.created(second.display, wanted);
+    expect(await second.pending).toBe(wanted);
+  });
+
+  it('allows another title in a process whose first request timed out', async () => {
+    const timedOut = new Map();
+    const first = begin('app --first', timedOut, { title: 'First' });
+    timers.get(500)();
+    expect(await first.pending).toBeNull();
+
+    const { default: GLib } = await import('gi://GLib');
+    GLib.spawn_async.mockReturnValueOnce([true, 72]);
+    const second = begin('app --second', timedOut, { title: 'Second' });
+    const wanted = {
+      ...windowFixture(3),
+      get_pid: () => 42,
+      get_title: () => 'Second',
+    };
+    second.created(second.display, wanted);
+    timers.get(500)();
+    expect(await second.pending).toBe(wanted);
+  });
+
+  it('ignores only one late window from a host that accepts new requests', async () => {
+    const timedOut = new Map();
+    const first = begin('app', timedOut);
+    timers.get(500)();
+    expect(await first.pending).toBeNull();
+    const second = begin(undefined, timedOut);
+    const late = { ...windowFixture(2), get_pid: () => 42 };
+    const wanted = { ...windowFixture(3), get_pid: () => 42 };
+    second.created(second.display, late);
+    timers.get(50)();
+    await Promise.resolve();
+    second.created(second.display, wanted);
+    timers.get(500)();
     expect(await second.pending).toBe(wanted);
   });
 

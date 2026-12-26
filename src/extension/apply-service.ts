@@ -1,3 +1,4 @@
+import type { LayoutWindow } from '../shared/layout.js';
 import { resolvePosition } from '../shared/geometry.js';
 import { windowDisplayName, workspaceDisplayName } from '../shared/display.js';
 import { planApplication, type LaunchTarget } from '../shared/apply-plan.js';
@@ -49,7 +50,7 @@ export async function applyLayout(
       );
     }
 
-    const timedOutPids = new Set<number>();
+    const timedOutLaunches = new Map<number, LayoutWindow>();
     let processed = 0;
     for (const step of planApplication(layout, environment)) {
       if (processed === APPLY_BATCH_SIZE) {
@@ -66,7 +67,7 @@ export async function applyLayout(
       const placement = await launchAndPlaceWindow(
         step,
         cancellable,
-        timedOutPids,
+        timedOutLaunches,
       );
       errors.push(...placement.errors);
       messages.push(...placement.messages);
@@ -107,7 +108,7 @@ function resolveDestination(target: LaunchTarget) {
 async function launchAndPlaceWindow(
   target: LaunchTarget,
   cancellable: any,
-  timedOutPids: Set<number>,
+  timedOutLaunches: Map<number, LayoutWindow>,
 ): Promise<OperationResult> {
   const displayName = windowDisplayName(target.window);
   try {
@@ -126,7 +127,7 @@ async function launchAndPlaceWindow(
         );
         if (target.window.minimized) created.minimize();
       },
-      timedOutPids,
+      timedOutLaunches,
     );
     if (!placed) return result([`Timed out waiting for ${displayName}`], []);
     return result([], [`Placed ${displayName} on ${name}`]);
