@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isRelativeRect } from '../src/shared/layout.js';
 import { detectPosition, resolvePosition } from '../src/shared/geometry.js';
 
 const monitor = { x: 100, y: 50, width: 1920, height: 1080 };
@@ -38,6 +39,34 @@ describe('detectPosition', () => {
     expect(
       detectPosition({ x: 103, y: 52, width: 956, height: 1075 }, monitor),
     ).toBe('left');
+  });
+
+  it('keeps the size of a frame crossing the top and left edges', () => {
+    const position = detectPosition(
+      { x: 50, y: -100, width: 960, height: 270 },
+      monitor,
+    );
+    expect(position).toEqual({ x: 0, y: 0, width: 0.5, height: 0.25 });
+    expect(resolvePosition(position, monitor)).toEqual({
+      x: 100,
+      y: 50,
+      width: 960,
+      height: 270,
+    });
+  });
+
+  it('bounds oversized dimensions without clipping valid far-edge overflow', () => {
+    expect(
+      detectPosition({ x: -100, y: 860, width: 2304, height: 540 }, monitor),
+    ).toEqual({ x: 0, y: 0.75, width: 1, height: 0.5 });
+  });
+
+  it('keeps a single pixel on large monitors after capture and restore', () => {
+    const screen = { x: -32768, y: 0, width: 32768, height: 1080 };
+    const frame = { x: -1, y: 500, width: 1, height: 270 };
+    const position = detectPosition(frame, screen);
+    expect(isRelativeRect(position)).toBe(true);
+    expect(resolvePosition(position, screen)).toEqual(frame);
   });
 
   it('falls back to a relative rectangle', () => {

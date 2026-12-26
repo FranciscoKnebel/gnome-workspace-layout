@@ -339,6 +339,9 @@ neither an app ID nor a usable command continue to be skipped by capture.
 - Position presets are `full`, `left`, `right`, `top`, `bottom`, and `center`.
 - Custom positions are stored as monitor-relative percentages. Each dimension
   resolves to at least one pixel. Rounding keeps fitting rectangles on screen.
+  Capture moves a partly visible frame's negative offsets to the top or left
+  edge and limits each dimension to the monitor size. Valid right and bottom
+  overflow is preserved.
 - The visual editor changes only layout files. It never repositions live windows and adds no new layout-format fields.
 
 ## Development

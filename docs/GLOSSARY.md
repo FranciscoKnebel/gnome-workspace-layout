@@ -112,6 +112,9 @@ A semantic placement value: `full`, `left`, `right`, `top`, `bottom`, or `center
 
 ## Relative Rectangle
 
+For frames spanning displays, capture uses the assigned monitor. Negative
+offsets become zero and dimensions larger than that monitor become one.
+
 A custom position expressed relative to the selected monitor, using `x`, `y`,
 `width`, and `height` values between `0` and `1`. Width and height must be
 positive. Each resolves to at least one pixel on the target monitor. Pixel
