@@ -1,9 +1,15 @@
 # Release tag validation migration trigger
 
 Issue #5 records a conditional migration, not a request to replace shell glue
-immediately. The current release workflow only reads `package.json#version`,
+immediately. The release version check reads `package.json#version`,
 prefixes it with `v`, compares it exactly to the requested tag and fails on a
 mismatch. Keep that small check in `.github/workflows/release.yml`.
+
+Before publishing, the workflow checks the remote tag against the commit
+built by the runner. Existing lightweight or annotated tags must resolve
+to that commit. For a new tag the workflow passes the built SHA to
+[gh release create](https://cli.github.com/manual/gh_release_create).
+This identity check is separate from version policy.
 
 ## When to migrate
 
