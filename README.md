@@ -15,8 +15,9 @@ GNOME Shell extension instead of using external X11 tools such as `wmctrl` or
 ## Requirements
 
 - GNOME Shell 45 to 51. GNOME Shell 45 is the minimum because extensions use ESM.
-- Node.js 22 or newer. Node.js 24+ is preferred for development.
-- `npm`.
+- The bundled CLI targets Node.js 22 or newer.
+- For development, use Node.js 22.13 or later in the 22 series, or Node.js
+  24 or newer, with npm 10 or newer. The locked tools exclude Node.js 23.
 - `gdbus`, available on typical GNOME/Fedora installs.
 - Linux with `/proc/self/fd` and GIO for reading layout and desktop files.
 - GNU Coreutils `/usr/bin/ln`, `/usr/bin/mkdir` and a layout directory on a filesystem that
@@ -208,13 +209,13 @@ Check installation and extension connectivity:
 workspace-layout doctor
 ```
 
-Layouts live in:
+Layouts default to the following path under the user configuration directory.
 
 ```text
 ~/.config/workspace-layout/layouts/<name>.json
 ```
 
-The installed JSON Schema lives in:
+The installed JSON Schema defaults to the following path under the user data directory.
 
 ```text
 ~/.local/share/workspace-layout/schema/workspace-layout.schema.json

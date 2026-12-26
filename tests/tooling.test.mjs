@@ -118,7 +118,11 @@ describe('tooling configuration', () => {
   });
 
   it('requires a supported Node version', () => {
-    assert.match(pkg.engines.node, />=22/);
+    assert.equal(pkg.engines.node, '^22.13.0 || >=24.0.0');
+    assert.deepEqual(
+      readJson('package-lock.json').packages[''].engines,
+      pkg.engines,
+    );
     assert.equal(read('.nvmrc').trim(), '26');
   });
 
