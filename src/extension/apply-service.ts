@@ -49,6 +49,7 @@ export async function applyLayout(
       );
     }
 
+    const timedOutPids = new Set<number>();
     let processed = 0;
     for (const step of planApplication(layout, environment)) {
       if (processed === APPLY_BATCH_SIZE) {
@@ -62,7 +63,11 @@ export async function applyLayout(
         errors.push(step.error);
         continue;
       }
-      const placement = await launchAndPlaceWindow(step, cancellable);
+      const placement = await launchAndPlaceWindow(
+        step,
+        cancellable,
+        timedOutPids,
+      );
       errors.push(...placement.errors);
       messages.push(...placement.messages);
     }
@@ -102,6 +107,7 @@ function resolveDestination(target: LaunchTarget) {
 async function launchAndPlaceWindow(
   target: LaunchTarget,
   cancellable: any,
+  timedOutPids: Set<number>,
 ): Promise<OperationResult> {
   const displayName = windowDisplayName(target.window);
   try {
@@ -120,6 +126,7 @@ async function launchAndPlaceWindow(
         );
         if (target.window.minimized) created.minimize();
       },
+      timedOutPids,
     );
     if (!placed) return result([`Timed out waiting for ${displayName}`], []);
     return result([], [`Placed ${displayName} on ${name}`]);

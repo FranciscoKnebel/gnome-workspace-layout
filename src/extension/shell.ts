@@ -133,19 +133,30 @@ export async function launchAndWaitForNewWindow(
   windowEntry: LayoutWindow,
   workspaceIndex: number,
   onReady?: (window: any) => void,
+  timedOutPids?: Set<number>,
 ): Promise<any | null> {
   const disabled = 'Window wait cancelled because the extension is disabled';
   if (!windowWaitsEnabled) throw new Error(disabled);
 
   const launch = prepareLaunch(windowEntry, workspaceIndex);
   const display = global.display;
-  return detectLaunchedWindow({
+  let spawned: number | undefined;
+  const placed = await detectLaunchedWindow({
     getExistingWindows: () => global.display.list_all_windows(),
     getWindows,
     key: windowKey,
-    matches: (window, pid) =>
-      isWindowReadyForPlacement(window) &&
-      matchesWindowIdentity(windowIdentity(window), windowEntry, pid),
+    processId: (window) => window.get_pid?.(),
+    matches: (window, pid) => {
+      if (!isWindowReadyForPlacement(window)) return false;
+      const identity = windowIdentity(window);
+      if (
+        identity.pid !== undefined &&
+        identity.pid !== pid &&
+        timedOutPids?.has(identity.pid)
+      )
+        return false;
+      return matchesWindowIdentity(identity, windowEntry, pid);
+    },
     subscribe: (created) => {
       const id = display.connect(
         'window-created',
@@ -176,10 +187,15 @@ export async function launchAndWaitForNewWindow(
         activeWindowWaitCancels.delete(cancel);
       };
     },
-    launch,
+    launch: () => {
+      spawned = launch();
+      return spawned;
+    },
     onReady,
     timeoutMs: windowEntry.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   });
+  if (!placed && spawned !== undefined) timedOutPids?.add(spawned);
+  return placed;
 }
 
 export function enableWindowWaits(): void {

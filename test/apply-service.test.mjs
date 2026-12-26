@@ -28,6 +28,9 @@ vi.mock('gi://Shell', () => ({
 }));
 vi.mock('gi://GLib', () => ({
   default: {
+    shell_parse_argv: () => [true, ['app']],
+    spawn_async: vi.fn(() => [true, 42]),
+    SpawnFlags: { SEARCH_PATH: 0 },
     SOURCE_CONTINUE: true,
     SOURCE_REMOVE: false,
     idle_add: (_priority, callback) => globalThis.setTimeout(callback, 0),
@@ -367,7 +370,7 @@ describe('nonblocking window wait', () => {
     position: 'full',
     timeoutMs: 500,
   };
-  function begin() {
+  function begin(command, timedOut) {
     const display = {
       list_all_windows: () => [],
       get_tab_list: () => [],
@@ -376,7 +379,12 @@ describe('nonblocking window wait', () => {
     };
     vi.stubGlobal('display', display);
     enableWindowWaits();
-    const pending = launchAndWaitForNewWindow(spec, 0);
+    const pending = launchAndWaitForNewWindow(
+      { ...spec, command },
+      0,
+      undefined,
+      timedOut,
+    );
     return { display, pending, created: display.connect.mock.calls[0][1] };
   }
   afterEach(() => {
@@ -384,6 +392,21 @@ describe('nonblocking window wait', () => {
     vi.unstubAllGlobals();
     vi.resetAllMocks();
     timers.clear();
+  });
+
+  it('excludes a timed-out command from a later same-app launch', async () => {
+    const timedOut = new Set();
+    const first = begin('app', timedOut);
+    timers.get(500)();
+    expect(await first.pending).toBeNull();
+    expect(timedOut.has(42)).toBe(true);
+    const second = begin(undefined, timedOut);
+    const late = { ...windowFixture(2), get_pid: () => 42 };
+    const wanted = { ...windowFixture(3), get_pid: () => 72 };
+    second.created(second.display, late);
+    await Promise.resolve();
+    second.created(second.display, wanted);
+    expect(await second.pending).toBe(wanted);
   });
 
   it('allows independent promises to resolve and retries slow metadata', async () => {

@@ -99,7 +99,10 @@ and `title` are strings. The `minimized` flag is a boolean. The optional
 `timeoutMs` sets the per-window wait to an integer from 1 to 4,294,967,295
 milliseconds, the positive range of the GLib timer. It defaults to 10,000.
 Command-only entries are matched by spawned process ID. Entries whose command
-delegates window creation should also define `appId` or `match`.
+delegates window creation should also define `appId` or `match`. A delegated
+window matches those fields but belongs to another process. Apply prefers
+the launched process, skips ambiguous delegates and excludes processes
+that timed out during the same run.
 
 ## Sticky Window
 
