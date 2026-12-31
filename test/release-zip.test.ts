@@ -148,6 +148,7 @@ it('rejects duplicate root metadata and non-canonical ZIP paths', () => {
       'extension.js',
       'metadata.json',
       'metadata.json',
+      '',
       '../src/code.js',
       '/extension.js',
       './hidden.js',
@@ -156,7 +157,7 @@ it('rejects duplicate root metadata and non-canonical ZIP paths', () => {
     expectedUuid,
   ).errors;
   expect(errors).toContain('Duplicate ZIP entry: metadata.json');
-  for (const path of ['../src/code.js', '/extension.js', './hidden.js'])
+  for (const path of ['', '../src/code.js', '/extension.js', './hidden.js'])
     expect(errors).toContain(
       `ZIP entry must use a relative canonical path: ${path}`,
     );

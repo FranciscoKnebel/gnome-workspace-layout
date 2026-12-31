@@ -3,7 +3,7 @@ import { detectLaunchedWindow } from '../src/shared/window-detection.js';
 
 type Window = { id: string; ready: boolean; pid?: number };
 
-function harness() {
+function harness(delegated = false) {
   const existing: Window = { id: 'old', ready: true, pid: 42 };
   const windows = [existing];
   const hidden: Window[] = [];
@@ -17,7 +17,9 @@ function harness() {
       getExistingWindows: () => [...windows, ...hidden],
       getWindows: () => windows,
       key: (window: Window) => window.id,
-      matches: (window, pid) => window.ready && window.pid === pid,
+      processId: (window) => window.pid,
+      matches: (window, pid) =>
+        window.ready && (delegated || window.pid === pid),
       subscribe: (callback) => {
         created = callback;
         return disconnect;
@@ -64,6 +66,43 @@ describe('asynchronous window detection', () => {
     expect(h.disconnect).toHaveBeenCalledOnce();
     expect(h.unregister).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('prefers the launched process over an earlier matching application', async () => {
+    const h = harness(true);
+    const pending = h.wait();
+    h.emit({ id: 'other', ready: true, pid: 7 });
+    await vi.advanceTimersByTimeAsync(100);
+    const target = { id: 'target', ready: true, pid: 42 };
+    h.emit(target);
+    expect(await pending).toBe(target);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps one delegated match but leaves competing windows alone', async () => {
+    for (const competing of [false, true]) {
+      const h = harness(true);
+      const pending = h.wait();
+      const target = { id: 'delegated', ready: true, pid: 123 };
+      h.emit(target);
+      await vi.advanceTimersByTimeAsync(100);
+      if (competing) h.emit({ id: 'other', ready: true, pid: 987 });
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(await pending).toBe(competing ? null : target);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  it('waits for a known child to become ready instead of taking another process', async () => {
+    const h = harness(true);
+    const pending = h.wait();
+    const target = { id: 'target', ready: false, pid: 42 };
+    h.emit(target);
+    h.emit({ id: 'other', ready: true, pid: 777 });
+    await vi.advanceTimersByTimeAsync(750);
+    target.ready = true;
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await pending).toBe(target);
   });
 
   it('subscribes before launch and checks synchronous events after PID is known', async () => {

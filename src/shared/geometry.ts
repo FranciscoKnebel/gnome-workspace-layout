@@ -83,7 +83,6 @@ export function absoluteToRelative(rect: Rect, monitor: Rect): RelativeRect {
 }
 
 export function detectPosition(rect: Rect, monitor: Rect): WindowPosition {
-  const relative = absoluteToRelative(rect, monitor);
   const candidates: Array<[WindowPosition, Rect]> = [
     ['full', resolvePosition('full', monitor)],
     ['left', resolvePosition('left', monitor)],
@@ -99,7 +98,24 @@ export function detectPosition(rect: Rect, monitor: Rect): WindowPosition {
     }
   }
 
-  return relative;
+  // A frame spanning monitors can start before its assigned monitor. Keep
+  // representable sizes and right/bottom overflow as entered by the user.
+  const relative = absoluteToRelative(rect, monitor);
+  if (
+    rect.width <= 0 ||
+    rect.height <= 0 ||
+    rect.x + rect.width <= monitor.x ||
+    rect.y + rect.height <= monitor.y ||
+    rect.x >= monitor.x + monitor.width ||
+    rect.y >= monitor.y + monitor.height
+  )
+    return relative;
+  return {
+    x: Math.max(0, relative.x),
+    y: Math.max(0, relative.y),
+    width: Math.min(1, relative.width || rect.width / monitor.width),
+    height: Math.min(1, relative.height || rect.height / monitor.height),
+  };
 }
 
 function approximatelyEqual(a: Rect, b: Rect, tolerance: number): boolean {

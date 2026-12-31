@@ -15,18 +15,27 @@ const windowEntry: LayoutWindow = {
 };
 
 describe('window identity matching', () => {
-  it('matches every explicit identity field', () => {
-    expect(
-      matchesWindowIdentity(
-        {
-          appId: 'org.gnome.Ptyxis.desktop',
-          wmClass: 'org.gnome.Ptyxis',
-          title: 'Terminal - project',
-        },
-        windowEntry,
-      ),
-    ).toBe(true);
-  });
+  it.each([
+    { appId: 'other.desktop' },
+    { wmClass: 'Other' },
+    { title: 'Unrelated' },
+  ])(
+    'rejects a single explicit mismatch %j even with the launch PID',
+    (change) => {
+      expect(
+        matchesWindowIdentity(
+          {
+            ...windowEntry.match,
+            title: 'Terminal - project',
+            ...change,
+            pid: 42,
+          },
+          windowEntry,
+          42,
+        ),
+      ).toBe(false);
+    },
+  );
 
   it('does not match until required metadata is available', () => {
     expect(matchesWindowIdentity({}, windowEntry)).toBe(false);

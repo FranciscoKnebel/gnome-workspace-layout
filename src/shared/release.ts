@@ -89,10 +89,6 @@ function normalizeArchivePath(path: string): string | undefined {
   }
 
   const normalized = path.replace(/\/$/, '');
-  if (normalized === '') {
-    return undefined;
-  }
-
   const segments = normalized.split('/');
   if (
     segments.some(

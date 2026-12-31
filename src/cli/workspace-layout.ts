@@ -130,6 +130,7 @@ Usage:
   workspace-layout install  (from a built source checkout)
 
 Use setup --configure to choose which windows to save in an interactive wizard.
-Layouts are stored in ~/.config/workspace-layout/layouts/<name>.json.
+Layouts use the workspace-layout/layouts directory under XDG_CONFIG_HOME
+(default ~/.config). Use workspace-layout doctor to see the resolved path.
 `);
 }
